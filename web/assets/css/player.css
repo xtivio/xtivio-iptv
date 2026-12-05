@@ -140,10 +140,15 @@ html[data-exo-active] #videoEl {
     line-height: 1.4;
 }
 .perr-code {
-    font-size: calc(26px * var(--ui-scale));
+    font-size: calc(20px * var(--ui-scale));
     color: var(--text-3);
     opacity: 0.75;
-    margin-top: 6px;
+    margin-top: 10px;
+    max-width: 90%;
+    line-height: 1.35;
+    text-align: center;
+    white-space: pre-line;
+    overflow-wrap: break-word;
 }
 
 /* ===== Info overlay ===== */

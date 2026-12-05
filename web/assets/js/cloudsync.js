@@ -22,8 +22,8 @@ var CloudSync = (function () {
     var auth = null;
     var currentUser = null;
     var initialized = false;
-    /* Set true during init when the packaged INSTALL_TOKEN doesn't match the
-     * token stored on this device — i.e. a fresh install or an app update. In
+    /* Set true during init when no install token is stored on this device — i.e. a
+     * fresh install (an app update keeps its sign-in). In
      * that case any auth session the Firebase SDK restores from the (possibly
      * surviving) web storage partition must NOT be honoured: we sign out before
      * treating the user as signed in, so a fresh install starts clean. */
@@ -70,14 +70,15 @@ var CloudSync = (function () {
              * A normal restart keeps both the marker and the session untouched.
              *
              * The INSTALL_TOKEN (baked per build) is written into the same
-             * marker so an app update also resets — but absence of the marker
-             * is the primary, platform-backed signal and is what fixes the
-             * same-build reinstall case. */
+             * marker. A DIFFERENT token with the marker present is an app
+             * update: the sign-in is kept (signing users out on every update
+             * was bad UX) and only the marker is refreshed. Only an ABSENT
+             * marker means a fresh install and resets the session. */
             try {
                 var bundleTok = (APP_CONFIG && APP_CONFIG.INSTALL_TOKEN) || 'x';
                 var storedTok = '';
                 try { storedTok = window.localStorage.getItem('xtivioInstallToken') || ''; } catch (eLs) {}
-                if (bundleTok !== storedTok) {
+                if (bundleTok !== storedTok && storedTok === '') {
                     freshInstall = true;
                     Util.log('CloudSync: fresh install/update — clearing any auth session persisted from a previous install');
                     // Best-effort delete of Firebase's auth IndexedDB so a
@@ -89,6 +90,9 @@ var CloudSync = (function () {
                         }
                     } catch (eIdb) {}
                     try { window.localStorage.setItem('xtivioInstallToken', bundleTok); } catch (eLs2) {}
+                } else if (bundleTok !== storedTok) {
+                    // App update (marker present, new build): keep the session, refresh the marker.
+                    try { window.localStorage.setItem('xtivioInstallToken', bundleTok); } catch (eLs3) {}
                 }
             } catch (eTok) {}
 
@@ -570,7 +574,7 @@ var CloudSync = (function () {
                  * it on all their TVs. Both are defaulted in Store.getSettings so they
                  * always exist in the payload rather than only appearing once the
                  * Settings screen has been saved. */
-                var DEVICE_LOCAL_SETTINGS = ['perfCrashMarker', 'perfCrashCount', 'perfMode', 'player', 'sync', 'textSize', 'theme', 'screenMargin', 'bufferReserve', 'playerClock', 'liveCatsCollapsed', 'afr', 'keyboardLayout'];
+                var DEVICE_LOCAL_SETTINGS = ['perfCrashMarker', 'perfCrashCount', 'perfMode', 'player', 'sync', 'textSize', 'theme', 'screenMargin', 'bufferReserve', 'playerClock', 'liveCatsCollapsed', 'afr', 'keyboardLayout', 'liveTopArea'];
                 for (var dls = 0; dls < DEVICE_LOCAL_SETTINGS.length; dls++) {
                     if (syncSettings.hasOwnProperty(DEVICE_LOCAL_SETTINGS[dls])) delete syncSettings[DEVICE_LOCAL_SETTINGS[dls]];
                 }

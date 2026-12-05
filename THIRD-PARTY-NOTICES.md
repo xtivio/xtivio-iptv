@@ -20,6 +20,11 @@ Xtivio includes or uses the following. Each keeps its own licence. Full texts ar
 | AndroidX Activity, Core KTX | 1.9.3, 1.13.1 | Apache-2.0 |
 | AndroidX Media3 (ExoPlayer, HLS, datasource, common) | 1.11.0 | Apache-2.0 |
 | Kotlin standard library | as resolved by Gradle | Apache-2.0 |
+| Optional, only in builds that include `app/libs/media3-decoder-ffmpeg.aar`: Media3 FFmpeg decoder module | 1.11.0 | Apache-2.0 |
+| Optional, same builds: FFmpeg audio decoders (aac, ac3, eac3, dca, mlp, truehd, flac, alac, vorbis, opus, mp3, mp2) | release/6.0, unmodified | LGPL-2.1-or-later (built without --enable-gpl and --enable-nonfree) |
+
+The FFmpeg module is optional. How it is built, and the exact FFmpeg source it is built from, are in
+`ffmpeg-audio/` (`build-ffmpeg-aar.sh`, `README.md`) and in the `FFMPEG-SOURCE.txt` published with each build that includes it.
 
 ## Loaded at run time (not redistributed)
 
@@ -36,3 +41,6 @@ licences.
 
 The fonts are used unmodified under the SIL Open Font License 1.1 and are not sold on their own.
 The Reserved Font Names are those declared by the Noto Project.
+
+## mpegts.js (Windows app only)
+Plays raw MPEG-TS live streams in the Windows shell. Apache License 2.0, copyright its authors (xqq and contributors). Version 1.8.2, file windows/vendor/mpegts.js, license text in windows/vendor/mpegts.LICENSE.txt. Not included in the Android, webOS or Tizen packages.

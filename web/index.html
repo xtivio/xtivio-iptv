@@ -301,7 +301,7 @@
                 <!-- Guide (Combined Live TV + EPG) -->
                 <section class="content-section" data-section-content="livetv">
                     <!-- Fixed top zone: mini player + EPG controls + headers -->
-                    <div class="livetv-fixed-top">
+                    <div class="livetv-fixed-top" id="liveFixedTop" data-top="standard">
                         <div id="liveTopMiniPlayer" class="live-top-mini">
                             <div class="live-top-mini-row">
                                 <div class="live-top-mini-frame" id="liveTopMiniFrame">
@@ -755,6 +755,16 @@
                             </div>
                         </div>
                         <div class="setting-row">
+                            <div class="setting-label"><span data-i18n="live_top_area">Live TV Top Area</span><div class="setting-desc" data-i18n="live_top_area_desc">Size of the preview player above the Live TV guide. Compact shows a smaller preview with the current programme only. Off hides it, and OK plays the channel full screen.</div></div>
+                            <div class="setting-ctl">
+                                <select class="field focusable" id="setLiveTop" data-focus-key="set-live-top">
+                                    <option value="standard" data-i18n="live_top_standard">Standard</option>
+                                    <option value="compact" data-i18n="live_top_compact">Compact</option>
+                                    <option value="off" data-i18n="ui_off">Off</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="setting-row">
                             <div class="setting-label"><span data-i18n="ui_info_overlay_duration">Info Overlay Duration</span><div class="setting-desc" data-i18n="ui_info_overlay_desc">How long the channel and programme info bar stays on screen after you change channels. Choose Always to keep it visible.</div></div>
                             <div class="setting-ctl">
                                 <select class="field focusable" id="setOverlay" data-focus-key="set-overlay">
@@ -841,7 +851,7 @@
                         </div>
                         <div class="setting-row">
                             <div class="setting-label" data-i18n="ui_app_version">App Version</div>
-                            <div class="setting-ctl"><span class="mono" id="appVerVal">1.0.13</span></div>
+                            <div class="setting-ctl"><span class="mono" id="appVerVal">1.0.14</span></div>
                         </div>
                         <div class="setting-row init-hidden" id="updateRow">
                             <div class="setting-label"><span data-i18n="ui_update_check">Check for Updates</span><div class="setting-desc" id="updateDesc"></div></div>
@@ -986,6 +996,11 @@
                         <button class="info-action focusable init-hidden" id="infoMiniBtn" data-focus-key="info-mini" tabindex="-1">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
                             <span data-i18n="ui_channels_2">Channels</span>
+                        </button>
+                        <!-- Series episodes only (shown by Player.refreshOverlayContent): opens the season/episode picker. -->
+                        <button class="info-action focusable init-hidden" id="infoEpisodesBtn" data-focus-key="info-episodes" tabindex="-1">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="6" rx="1"/><rect x="3" y="14" width="18" height="6" rx="1"/></svg>
+                            <span data-i18n="ui_view_episodes">View Episodes</span>
                         </button>
                         <!-- Mobile only (revealed by wirePlayerOverlay when Mobile.isTouch()) — hand
                              the current stream off to another app (VLC, MX Player, etc.) via the

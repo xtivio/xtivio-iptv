@@ -909,6 +909,19 @@
     height: 437px;
 }
 
+/* Live TV Top Area setting (data-top on #liveFixedTop, set by applyLiveTopArea in app.js). Standard is the rules above.
+ * Compact: a smaller 16:9 preview (427x240) and no NEXT lines, the heights follow the frame (frame + 37px padding).
+ * Off: no preview and no now/next rail, only the guide's time buttons, so the zone shrinks to that row. */
+.livetv-fixed-top[data-top="compact"] { height: 277px; }
+.livetv-fixed-top[data-top="compact"] .live-top-mini-frame { width: 427px; height: 240px; }
+.livetv-fixed-top[data-top="compact"] .live-next-side-head,
+.livetv-fixed-top[data-top="compact"] .live-next-side-line,
+.livetv-fixed-top[data-top="compact"] .live-top-mini-ph-sub { display: none; }
+.livetv-fixed-top[data-top="off"] { height: 134px; }
+.livetv-fixed-top[data-top="off"] .live-top-mini-frame,
+.livetv-fixed-top[data-top="off"] .live-now-side,
+.livetv-fixed-top[data-top="off"] .live-epg-hint-row { display: none; }
+
 .section-head {
     display: flex;
     align-items: center;
@@ -1857,6 +1870,7 @@
 }
 .pl-list > * + * { margin-top: 14px; }
 .pl-card {
+    position: relative;
     display: flex;
     align-items: center;
     padding: calc(26px * var(--ui-scale));
@@ -1906,6 +1920,19 @@
 .pl-card.active {
     border-color: rgba(124,92,255,0.45);
     background: linear-gradient(90deg, rgba(124,92,255,0.1) 0%, var(--bg-2) 50%);
+}
+/* Active playlist bar: the same short rounded bar as the active side-menu item (.nav-btn.active::before).
+ * The "Active" label already carries its own tick, so there is no tick here. */
+.pl-card.active::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 50%;
+    margin-top: calc(-16px * var(--ui-scale, 1));
+    width: 3px;
+    height: calc(32px * var(--ui-scale, 1));
+    background: var(--accent-2);
+    border-radius: 0 3px 3px 0;
 }
 .pl-card.focused {
     /* Identical focus treatment to .ch-card/.vod-card: accent border + glow

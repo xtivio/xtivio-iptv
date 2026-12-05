@@ -8,7 +8,7 @@ var APP_CONFIG = {
     // versioning comment for the full scheme). Previously frozen at 1.0.0
     // from before the three platforms were unified onto one shared version;
     // now kept in sync by version-bump-check.py same as INSTALL_TOKEN below.
-    APP_VERSION: '1.0.13',
+    APP_VERSION: '1.0.14',
 
     // Optional per-build token. The reinstall fix does NOT depend on this:
     // it keys off a localStorage marker (which this platform wipes on
@@ -22,7 +22,7 @@ var APP_CONFIG = {
     // ("xtivio-androidNN") any more, since this config.js is the shared web
     // layer used by Android, webOS, and Tizen alike; the old name implied
     // otherwise.
-    INSTALL_TOKEN: 'xtivio-1.0.13.9',
+    INSTALL_TOKEN: 'xtivio-1.0.14.9',
 
     // Direct (sideload) build only. '' = store build: no updater, nothing shown. Set to
     // 'direct' at staging for the APK hosted on your own server; Settings then shows

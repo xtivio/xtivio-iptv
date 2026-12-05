@@ -47,6 +47,17 @@ body {
     cursor: none;
 }
 
+/* The Windows shell is driven by a mouse: keep the pointer visible between the clickable things (it is still hidden
+ * while the keyboard is in use, see body.mouse-hidden in player.css). */
+html[data-win] body {
+    cursor: default;
+}
+/* Windows: the pointer hides over the player after a few idle seconds (app.js, winCurArm). */
+html[data-win] #player.cursor-idle,
+html[data-win] #player.cursor-idle * {
+    cursor: none;
+}
+
 ol, ul { list-style: none; }
 
 blockquote, q { quotes: none; }

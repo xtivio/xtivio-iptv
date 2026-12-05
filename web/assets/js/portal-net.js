@@ -5,6 +5,8 @@
  *   Android: AndroidBridge.portalFetch (PortalHttp.kt), answers arrive as PortalNative.onEvent events.
  *   webOS:   the packaged JS service com.xtivio.iptv.service (webos-service/), called over Luna with a subscription;
  *            its replies are turned into the same events. available() turns true once the service has answered a ping.
+ *   Windows: the .NET shell (windows/PortalHttp.cs) over WebView2 messages: the page posts {t:'portalFetch'|'portalCancel', ...}
+ *            and the shell answers {t:'portal', id, type, data}, which become the same events. The shell sets window.XtivioWindows.
  * Everywhere else available() is false and callers use the pairing server instead.
  *
  * get(url, headers, opts)            -> Promise { status, body }          (whole body as text)
@@ -107,6 +109,26 @@ var PortalNet = (function () {
         lunaOnce('cancel', { reqId: id }, function () { /* nothing to do */ }, 5000);
     }
 
+    /* ---- Windows: the .NET shell over WebView2 messages ---- */
+    var winListening = false;
+    function hasWin() {
+        try { return !!(window.XtivioWindows && window.chrome && window.chrome.webview && window.chrome.webview.postMessage); } catch (e) { return false; }
+    }
+    function winListen() {
+        if (winListening) return;
+        winListening = true;
+        window.chrome.webview.addEventListener('message', function (e) {
+            var m = e && e.data;
+            if (m && m.t === 'portal') onEvent(m.id, m.type, m.data);
+        });
+    }
+    var winBridge = {
+        fetch: function (id, url, hj, idle, max) {
+            window.chrome.webview.postMessage({ t: 'portalFetch', id: id, url: url, headers: hj, idleMs: idle, maxBytes: max });
+        },
+        cancel: function (id) { window.chrome.webview.postMessage({ t: 'portalCancel', id: id }); }
+    };
+
     /* The transport in use: { fetch, cancel } or null. */
     function bridge() {
         try {
@@ -118,6 +140,7 @@ var PortalNet = (function () {
                 };
             }
         } catch (e) { /* no bridge */ }
+        if (hasWin()) { winListen(); return winBridge; }
         if (luna.ok && hasPalm()) return { fetch: lunaFetch, cancel: lunaCancel };
         return null;
     }

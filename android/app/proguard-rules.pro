@@ -29,3 +29,9 @@
 
 # Direct-build updater (called from the bridge only; kept so nothing is stripped).
 -keep class com.xtivio.iptv.AppUpdater { *; }
+
+# Optional FFmpeg audio module (app/libs/media3-decoder-ffmpeg.aar). DefaultRenderersFactory and
+# ExoController find it by name at run time and its JNI library calls back into it, so keep it whole.
+# Harmless when the module is not part of the build.
+-keep class androidx.media3.decoder.ffmpeg.** { *; }
+-dontwarn androidx.media3.decoder.ffmpeg.**

@@ -82,6 +82,10 @@ LAYOUT_FIXED = [
     ('#qrCanvas', [('width', 320), ('height', 320)]),
     ('.coffee-qr', [('width', 160), ('height', 160)]),
     ('.livetv-fixed-top', [('height', 437)]),
+    # Live TV Top Area setting (compact and off), see screens.css. Same 16:9 frame, heights = frame + 37 padding.
+    ('.livetv-fixed-top[data-top="compact"]', [('height', 277)]),
+    ('.livetv-fixed-top[data-top="compact"] .live-top-mini-frame', [('width', 427), ('height', 240)]),
+    ('.livetv-fixed-top[data-top="off"]', [('height', 134)]),
     ('[data-section-content="movies"] .panel-cats, [data-section-content="series"] .panel-cats', [('width', 488)]),  # 730: =~325px@720. Sized for the Greek filter placeholder (270px in real bundled Noto Sans Greek at Extra Large; needs ~321px column). Earlier 300/310 were measured against a substitute font and clipped.
     # livetv category column. 566 forced this to 240 (=160px at 720) to make live
     # categories narrower / channels wider, but 160px is far below the non-720 base

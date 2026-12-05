@@ -298,6 +298,87 @@ var Player = (function () {
             try { hls.destroy(); } catch (e) {}
             hls = null;
         }
+        if (mpegtsPlayer) {
+            try { mpegtsPlayer.pause(); mpegtsPlayer.unload(); mpegtsPlayer.detachMediaElement(); mpegtsPlayer.destroy(); } catch (eMp) {}
+            mpegtsPlayer = null;
+        }
+        mpegtsGen++;
+    }
+
+    /* Windows shell: raw MPEG-TS live streams (.ts, or no extension) cannot be played by Chromium's <video>, so they go
+     * through mpegts.js (windows/vendor, loaded on demand, only present in the Windows app). The engine still reports as
+     * 'hlsjs' to the rest of the player. A stream mpegts.js cannot read (a playlist behind a bare address) is retried once
+     * through hls.js. */
+    var mpegtsPlayer = null, mpegtsGen = 0, mpegtsTried = {};
+    /* Windows shell: the shell fetches the stream itself (redirects, plain http, any CDN) and hands the page a same-origin
+     * local address, so Chromium never touches the stream server (it tried https on http-only hosts and failed with
+     * ERR_SSL_VERSION_OR_CIPHER_MISMATCH). Other platforms: the address is returned as it is. */
+    function shellUrl(u) {
+        try {
+            if (window.XtivioWindowsProxy && /^https?:/i.test(String(u))) return window.XtivioWindowsProxy + '?u=' + encodeURIComponent(String(u));
+        } catch (e) {}
+        return u;
+    }
+    function wantsMpegts(url, channel) {
+        try {
+            if (!window.XtivioWindows) return false;
+            var t = channel && channel.type ? String(channel.type) : '';
+            if (!/^(xtream|m3u|stalker|live)$/.test(t)) return false;
+            var u = String(url || '');
+            if (isHlsStream(u)) return false;
+            if (/\.(mp4|mkv|avi|webm|mov|m4v|flv|mp3|aac)(\?|$)/i.test(u)) return false;
+            return !mpegtsTried[u];
+        } catch (e) { return false; }
+    }
+    function loadMpegtsLib(cb) {
+        if (window.mpegts && window.mpegts.createPlayer) { cb(true); return; }
+        var sc = document.createElement('script');
+        sc.src = 'assets/js/mpegts.js';
+        sc.onload = function () { cb(!!(window.mpegts && window.mpegts.createPlayer)); };
+        sc.onerror = function () { cb(false); };
+        document.head.appendChild(sc);
+    }
+    function attachMpegts(url) {
+        destroyHls();
+        var gen = mpegtsGen;
+        var fallback = function (why) {
+            if (gen !== mpegtsGen) return;
+            mpegtsTried[url] = true;
+            /* An https address whose server will not do TLS (many IPTV hosts answer on http only) is tried once as http. */
+            if (/^https:/i.test(url) && !mpegtsTried['http' + url.slice(5)]) {
+                plog('[player] mpegts.js ' + why + ' on https -> same address over http');
+                startStream('http' + url.slice(5));
+                return;
+            }
+            plog('[player] mpegts.js ' + why + ' -> hls.js');
+            startStream(url, 'hlsjs');
+        };
+        loadMpegtsLib(function (ok) {
+            if (gen !== mpegtsGen) return;
+            if (!ok || !window.mpegts.isSupported()) { fallback('unavailable'); return; }
+            try {
+                mpegtsPlayer = window.mpegts.createPlayer(
+                    { type: 'mpegts', isLive: true, url: shellUrl(url) },
+                    {
+                        enableWorker: false,
+                        // A live IPTV stream over the internet arrives in bursts: keep a stash of about 2 MB and do not
+                        // chase the live edge, otherwise every small gap shows as buffering.
+                        enableStashBuffer: true, stashInitialSize: 2 * 1024 * 1024,
+                        liveBufferLatencyChasing: false,
+                        autoCleanupSourceBuffer: true
+                    }
+                );
+                mpegtsPlayer.attachMediaElement(videoEl);
+                mpegtsPlayer.on(window.mpegts.Events.ERROR, function (type, detail) {
+                    plog('mpegts error', type, detail);
+                    if (gen !== mpegtsGen) return;
+                    fallback('error ' + type);
+                });
+                mpegtsPlayer.load();
+                var pr = mpegtsPlayer.play();
+                if (pr && pr.then) pr.then(null, function () {});
+            } catch (eMp) { fallback('failed'); }
+        });
     }
 
     /* Bring the native shell's WebView forward over the video (or hide it) while
@@ -368,9 +449,73 @@ var Player = (function () {
             d.indexOf('format') >= 0) return { text: T('err_offline_format'), code: 'E-FMT' };
         return { text: T('err_maybe_offline'), code: 'E-UNK' };
     }
+    /* Technical lines for the error screen, so a support report names the failing codec without a
+     * debug build. One fact per line (the error screen shows them under the error code), kept short:
+     *   DECODING_FORMAT_UNSUPPORTED
+     *   fail: mp4a-latm 2ch 24000Hz
+     *   V avc 640x360 ok
+     *   A mp4a-latm 2ch 24000Hz NO */
+    var lastErrTech = '';
+    function techClean(x) {
+        return String(x == null ? '' : x).replace(/https?:\/\/\S+/g, '[url]').replace(/PipelineStatus::/g, '')
+            .replace(/\b(video|audio)\//g, '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    }
+    function techFromDetails(details) {
+        var raw = String(details || '');
+        var m = /ERROR_CODE_([A-Z_]+)/.exec(raw);
+        if (!m) return '';
+        var lines = [m[1]];
+        var f = /\[fmt: ([^\]]+)\]/.exec(raw) || /\(((?:video|audio)\/[^)]+)\)/.exec(raw);
+        if (f) lines.push('fail: ' + techClean(f[1]));
+        var t = /\[trk: ([^\]]+)\]/.exec(raw);
+        if (t) {
+            var tp = t[1].split('; ');
+            for (var i = 0; i < tp.length && i < 4; i++) lines.push(techClean(tp[i]));
+        }
+        return lines.join('\n');
+    }
+    /* Tech lines for the non-Exo engines (WebView <video>, hls.js, mpegts.js), set by the error
+     * source just before the error screen: engine and the player's own error on the first line, the
+     * detail on the next, and for the <video> element what it managed to parse (a 0x0 size means no
+     * video track decoded). URLs are never included. */
+    var errTechPending = '';
+    var MEDIA_ERR_NAMES = { 1: 'ABORTED', 2: 'NETWORK', 3: 'DECODE', 4: 'SRC_NOT_SUPPORTED' };
+    function buildTech(data) {
+        var l1 = [], l2 = [], l3 = '';
+        function add(list, x) {
+            x = techClean(x);
+            if (!x || /^code-\d+$/i.test(x)) return;
+            for (var i = 0; i < list.length; i++) if (list[i] === x) return;
+            list.push(x);
+        }
+        try {
+            add(l1, activeEngine === 'hlsjs' ? 'hls.js' : (activeEngine || 'native'));
+            if (data) {
+                add(l1, data.type);
+                add(l1, data.details);
+                add(l1, data.reason);
+                if (data.response && data.response.code) add(l1, 'http ' + data.response.code);
+                if (data.error && data.error.message) add(l2, data.error.message);
+            }
+            var ve = videoEl && videoEl.error;
+            if (ve) {
+                add(l1, 'MediaError ' + ve.code + ' ' + (MEDIA_ERR_NAMES[ve.code] || ''));
+                if (ve.message) add(l2, ve.message);
+            }
+            if (videoEl && videoEl.readyState >= 1) {
+                l3 = 'video ' + (videoEl.videoWidth || 0) + 'x' + (videoEl.videoHeight || 0);
+            }
+        } catch (eBt) {}
+        var lines = [l1.join(' \u00B7 ')];
+        if (l2.length) lines.push(l2.join(' \u00B7 '));
+        if (l3) lines.push(l3);
+        return lines.join('\n');
+    }
     function friendlyErrorSub(details) {
         var info = playbackErrorInfo(details);
         lastErrCode = info.code;
+        lastErrTech = techFromDetails(details) || errTechPending;
+        errTechPending = '';
         return info.text;
     }
 
@@ -423,15 +568,15 @@ var Player = (function () {
         if (!errorEl) return;
         errorEl.classList.remove('hidden');
         if (errorSubEl) errorSubEl.textContent = sub || '';
-        if (errorCodeEl) errorCodeEl.textContent = lastErrCode ? String(T('err_code_label')).replace('{code}', lastErrCode) : '';
-        lastErrCode = '';
+        if (errorCodeEl) errorCodeEl.textContent = lastErrCode ? String(T('err_code_label')).replace('{code}', lastErrCode) + (lastErrTech ? '\n' + lastErrTech : '') : '';
+        lastErrCode = ''; lastErrTech = '';
         showLoading(false);
         exoPictureUp = false;
     }
     function hideError() {
         if (errorEl) errorEl.classList.add('hidden');
         if (errorCodeEl) errorCodeEl.textContent = '';
-        lastErrCode = '';
+        lastErrCode = ''; lastErrTech = '';
     }
 
     function attachHls(url) {
@@ -539,6 +684,7 @@ var Player = (function () {
     }
 
     function handleFatal(data) {
+        errTechPending = buildTech(data);
         // A stream remembered as "plays through hls.js" that now fails there: forget it, so native is tried first again.
         try { if (activeEngine === 'hlsjs' && lastStreamUrl && hlsFirstHas(lastStreamUrl)) hlsFirstDel(lastStreamUrl); } catch (eHd) {}
         // A TV's own HLS player failed on an .m3u8: one retry through hls.js before anything else.
@@ -744,6 +890,7 @@ var Player = (function () {
             restoreExoSurface();
             try { if (videoEl) videoEl.pause(); } catch (eV) {}
             lastErrCode = 'E-TIME';
+            lastErrTech = ((activeEngine === 'hlsjs' ? 'hls.js' : (activeEngine || 'native')) + ' no picture within ' + Math.round(ms / 1000) + 's').slice(0, 110);
             fireStateEvent('error', 'timeout');
             showError(T('err_could_not_play'), T('err_timeout'));
         }, ms);
@@ -772,6 +919,8 @@ var Player = (function () {
         _exoBuffering = false;
         _exoPosAt = 0;
         _avPaused = false;
+        // A pending hand-over to AVPlay (speed with sound) only belongs to the stream that asked for it.
+        if (forceEngine !== 'avplay') { avResumeMs = 0; avPendingSpeed = 0; }
         clearExoStuck();
         hideError();
         if (loadingEl) {
@@ -788,6 +937,8 @@ var Player = (function () {
             engine = 'native';
         } else if (forceEngine === 'hlsjs') {
             engine = hlsAvailable() ? 'hlsjs' : 'native';
+        } else if (forceEngine === 'avplay') {
+            engine = (window.PlayerAVPlay && PlayerAVPlay.takesOverPlayback && PlayerAVPlay.takesOverPlayback()) ? 'avplay' : 'native';
         } else {
             engine = pickEngine(current);
             // This stream already sat on "loading" in ExoPlayer and played in the WebView: go there directly.
@@ -797,6 +948,9 @@ var Player = (function () {
                 plog('[player] remembered: this stream plays in the WebView, ExoPlayer skipped');
             }
         }
+        // Windows shell: raw MPEG-TS live streams go through mpegts.js (reported as the hlsjs engine, see attachMpegts).
+        var useMpegts = false;
+        if (!forceEngine && engine === 'native' && wantsMpegts(url, current)) { engine = 'hlsjs'; useMpegts = true; }
         // A TV stream whose native HLS attempt stalled before and played through hls.js: go there directly.
         if (!forceEngine && engine === 'native' && !triedHlsRescue && isTvPlatform() && isHlsStream(url) && hlsAvailable() && autoRouting() && hlsFirstHas(url)) {
             engine = 'hlsjs';
@@ -902,6 +1056,8 @@ var Player = (function () {
                     avStartMs = Math.round(current.currentTime * 1000);
                 }
             } catch (eT) {}
+            // Switched over from the <video> path to get a speed with sound: carry on from where it was.
+            if (avResumeMs > 0) { avStartMs = avResumeMs; avResumeMs = 0; }
             var restoreVideoSurface = function () {
                 try {
                     videoEl.style.visibility = '';
@@ -917,6 +1073,10 @@ var Player = (function () {
                         if (avSeq !== nativePlaySeq) return;
                         showLoading(false);
                         plog('[player] avplay ready');
+                        if (avPendingSpeed) {
+                            var avSp = avPendingSpeed; avPendingSpeed = 0;
+                            try { if (PlayerAVPlay.setSpeed(avSp)) currentSpeedIdx = speedIndexOf(avSp); } catch (eSp) {}
+                        }
                         // Apply the saved video scaling to the AVPlay plane (the
                         // hidden <video> App.applyVideoScale styles is not what is
                         // on screen on this engine).
@@ -1167,7 +1327,7 @@ var Player = (function () {
         // hls.js can detect the manifest itself and will report a
         // clean error if it really isn't HLS, which we'll surface.
         if (engine === 'hlsjs') {
-            attachHls(url);
+            if (useMpegts) attachMpegts(url); else attachHls(url);
         } else {
             destroyHls();
             
@@ -1222,7 +1382,7 @@ var Player = (function () {
                     }
                 } catch (eWos) { usedWebosSource = false; }
                 if (!usedWebosSource) {
-                    videoEl.src = url;
+                    videoEl.src = isHlsStream(url) ? url : shellUrl(url);
                 }
                 videoEl.load();
                 
@@ -1646,6 +1806,9 @@ var Player = (function () {
             if (speedBtn) speedBtn.style.display = 'flex';
             var miniBtnVod = $('#infoMiniBtn');
             if (miniBtnVod) miniBtnVod.style.display = 'none';
+            // Series episode: a button that opens the season/episode picker.
+            var epBtn = $('#infoEpisodesBtn');
+            if (epBtn) epBtn.style.display = (current && (current.parentSeriesId || current.seriesId || (current.season != null && current.season !== ''))) ? 'flex' : 'none';
             var infoBtnVod = $('#infoInfoBtn');
             if (infoBtnVod) infoBtnVod.style.display = 'none';
             // Prev/next-channel buttons (mobile touch only, see wirePlayerOverlay)
@@ -1729,6 +1892,8 @@ var Player = (function () {
             if (speedBtn) speedBtn.style.display = 'none';
             var miniBtn = $('#infoMiniBtn');
             if (miniBtn) miniBtn.style.display = 'flex';
+            var epBtnLive = $('#infoEpisodesBtn');
+            if (epBtnLive) epBtnLive.style.display = 'none';
             var infoBtnLive = $('#infoInfoBtn');
             if (infoBtnLive) infoBtnLive.style.display = 'none';
             // Prev/next-channel buttons: Live TV only, and only ever for touch
@@ -2500,7 +2665,7 @@ var Player = (function () {
         return found;
     }
 
-    var playbackSpeeds = [0.5, 0.75, 1, 1.25, 1.5, 2];
+    var playbackSpeeds = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];   // index 2 is 1x everywhere: new speeds go after it
     var currentSpeedIdx = 2; // default 1x
 
     /* LG webOS mutes the sound whenever <video>.playbackRate is not 1, and ignores it on the MSE path. The same
@@ -2534,12 +2699,42 @@ var Player = (function () {
         }
     }
 
+    /* Samsung Tizen: the <video> element mutes the sound at any speed other than 1x, while AVPlay (the platform
+     * player) keeps it. So for a normal video (not live) a speed change on the <video> path hands the same stream
+     * to AVPlay at the same position and sets the speed there. AVPlay only takes whole speeds (1x, 2x), so other
+     * values are reported as unavailable (the caller shows the "speed not available" toast) and the video stays
+     * where it is, at its current speed. */
+    var avResumeMs = 0;       // where AVPlay should start after a switch from the <video> path
+    var avPendingSpeed = 0;   // speed to set once AVPlay is ready
+    function speedIndexOf(v) {
+        for (var i = 0; i < playbackSpeeds.length; i++) if (Math.abs(playbackSpeeds[i] - v) < 0.001) return i;
+        return 2;
+    }
+    function needsAvplayForSpeed(value) {
+        try {
+            if (Math.abs(value - 1) < 0.001) return false;
+            if (activeEngine === 'exo' || activeEngine === 'avplay') return false;
+            if (!(window.PlayerAVPlay && PlayerAVPlay.takesOverPlayback && PlayerAVPlay.takesOverPlayback())) return false;
+            return isVod();
+        } catch (e) { return false; }
+    }
+    function switchToAvplayForSpeed(value) {
+        if (Math.abs(value - Math.round(value)) > 0.001) return false;  // AVPlay: whole speeds only
+        try {
+            avResumeMs = Math.round(((videoEl && videoEl.currentTime) || 0) * 1000);
+            avPendingSpeed = value;
+            startStream(lastStreamUrl || (current && current.url), 'avplay');
+            return true;
+        } catch (e) { avResumeMs = 0; avPendingSpeed = 0; return false; }
+    }
+
     /* Applies a speed on whichever engine is playing. Android plays through ExoPlayer and Tizen AVPlay through the
      * platform player, so setting <video>.playbackRate does nothing there. Returns false when the engine cannot. */
     function applySpeed(value) {
         if (activeEngine === 'exo' && window.PlayerExo) return PlayerExo.setSpeed ? PlayerExo.setSpeed(value) : false;
         if (activeEngine === 'avplay' && window.PlayerAVPlay) return PlayerAVPlay.setSpeed ? PlayerAVPlay.setSpeed(value) : false;
         if (!videoEl) return false;
+        if (needsAvplayForSpeed(value)) return switchToAvplayForSpeed(value);
         if (lunaRateOk()) { lunaRate(value, 0, lunaGen); return true; }
         try { videoEl.playbackRate = value; } catch (e) {}
         return true;

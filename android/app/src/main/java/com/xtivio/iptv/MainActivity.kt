@@ -265,7 +265,7 @@ class MainActivity : ComponentActivity() {
 
         // Present a Chrome-on-Android UA so isAndroidWebView() matches (the
         // AndroidBridge object is the primary signal; UA is belt-and-braces).
-        s.userAgentString = (s.userAgentString ?: "") + " XtivioTV/1.0.13"
+        s.userAgentString = (s.userAgentString ?: "") + " XtivioTV/1.0.14"
 
         wv.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         wv.isFocusable = true
@@ -421,12 +421,14 @@ class MainActivity : ComponentActivity() {
     private var androidBridge: AndroidBridge? = null
 
     @Suppress("DEPRECATION")
+    @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         androidBridge?.backupIo?.onActivityResult(requestCode, resultCode, data)
     }
 
     @Suppress("DEPRECATION")
+    @Deprecated("Deprecated in Java")
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         androidBridge?.backupIo?.onPermissionResult(requestCode)

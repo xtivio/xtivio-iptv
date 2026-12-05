@@ -83,7 +83,7 @@ class ExoController(
     // ExoPlayer's HTTP User-Agent: generic by default, branded when this is true
     // (see createPlayer). The branded string carries the app version.
     private val EXO_UA_BRANDED = false
-    private val EXO_UA_BRAND = "XtivioTV/1.0.13 (ExoPlayer)"
+    private val EXO_UA_BRAND = "XtivioTV/1.0.14 (ExoPlayer)"
 
     private fun ensurePlayer() {
         if (player != null) return
@@ -204,6 +204,13 @@ class ExoController(
      *  which rebuilds the ExoPlayer instance (views and surface stay). */
     private var bufferReserveSec = 0
     private var builtReserveSec = 0
+    /* FFmpeg audio (optional AAR, see app/build.gradle): after an audio decoder failure the next
+     * build of the player prefers the FFmpeg audio renderer (it decodes HE-AAC with implicit SBR,
+     * AC3, E-AC3, DTS and more in software). Stays on for the rest of the session. */
+    private var preferExtensionAudio = false
+    private var builtPreferExtensionAudio = false
+    private var lastPlayUrl: String? = null
+    private var lastPlayLive = true
 
     override fun setBufferReserve(seconds: Int) {
         bufferReserveSec = if (seconds < 0) 0 else if (seconds > 120) 120 else seconds
@@ -352,6 +359,7 @@ class ExoController(
     private fun createPlayer(live: Boolean) {
         playerLive = live
         builtReserveSec = bufferReserveSec
+        builtPreferExtensionAudio = preferExtensionAudio
         // 4K H.264 decoder failure (ERROR_CODE_DECODER_INIT_FAILED
         // with format_supported=YES): ExoPlayer.Builder(activity).build() alone
         // uses a DefaultRenderersFactory with decoder fallback OFF. On some
@@ -380,7 +388,21 @@ class ExoController(
             // is actually linked yet (see the build
             // script) — with no FfmpegAudioRenderer present to find, this is
             // a no-op; MediaCodec-only playback is completely unaffected.
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+            .setExtensionRendererMode(
+                if (preferExtensionAudio) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+                else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
+            )
+            // AAC: try Android's own software decoder (c2.android.aac.decoder) before the
+            // vendor one. Many TV-box vendor AAC decoders cannot do implicit HE-AAC (SBR),
+            // which IPTV streams use all the time: the stream header says AAC-LC 24 kHz, the
+            // real audio is 48 kHz, so the box reports an unsupported/decode failure while a
+            // phone plays the same stream. AAC is cheap in software; video is untouched.
+            // Other audio MIME types and all video keep the default order.
+            .setMediaCodecSelector(androidx.media3.exoplayer.mediacodec.MediaCodecSelector { mime, secure, tunneling ->
+                val infos = androidx.media3.exoplayer.mediacodec.MediaCodecSelector.DEFAULT
+                    .getDecoderInfos(mime, secure, tunneling)
+                if (mime == "audio/mp4a-latm") infos.sortedBy { if (it.softwareOnly) 0 else 1 } else infos
+            })
 
         // No HTTP configuration at all previously — ExoPlayer's
         // native network requests are a completely separate stack from the
@@ -550,8 +572,40 @@ class ExoController(
                 shutterView?.visibility = View.GONE
             }
             override fun onPlayerError(error: PlaybackException) {
+                // An audio decoder failed (e.g. HE-AAC the device's AAC decoders cannot do) and the FFmpeg
+                // audio module is linked: rebuild the player once with FFmpeg preferred and play again.
+                if (!preferExtensionAudio && audioRendererFailed(error) && ffmpegAudioLinked()) {
+                    val retryUrl = lastPlayUrl
+                    if (retryUrl != null) {
+                        val retryPos = try { if (lastPlayLive) 0L else (player?.currentPosition ?: 0L) } catch (eP: Exception) { 0L }
+                        val retryLive = lastPlayLive
+                        preferExtensionAudio = true
+                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                            play(retryUrl, retryPos, retryLive)
+                        }
+                        return
+                    }
+                }
                 shutterView?.visibility = View.VISIBLE   // never leave a kept frame behind an error
-                val msg = (error.errorCodeName + ": " + (error.message ?: "error"))
+                // Name the failing format (e.g. audio/mp4a-latm 2ch 24000Hz) so the error screen
+                // can show it; the player screen displays it under the error code.
+                var fmtNote = ""
+                try {
+                    val rf = (error as? androidx.media3.exoplayer.ExoPlaybackException)?.rendererFormat
+                    if (rf != null) {
+                        fmtNote = " [fmt: " + (rf.sampleMimeType ?: rf.codecs ?: "unknown") +
+                            (if (rf.width > 0) " " + rf.width + "x" + rf.height else "") +
+                            (if (rf.channelCount > 0) " " + rf.channelCount + "ch" else "") +
+                            (if (rf.sampleRate > 0) " " + rf.sampleRate + "Hz" else "") + "]"
+                    }
+                } catch (eFmt: Exception) {}
+                // What the stream offers and what this device can decode, e.g.
+                // [trk: V video/avc 640x360 ok; A audio/mp4a-latm 2ch 24000Hz NO]
+                try {
+                    val tr = player?.currentTracks
+                    if (tr != null) fmtNote += describeTracks(tr)
+                } catch (eTrk: Exception) {}
+                val msg = (error.errorCodeName + ": " + (error.message ?: "error") + fmtNote)
                     .replace("\"", "'")
                 // DIAGNOSTIC (for a 4K decoder-init
                 // failure that survived enableDecoderFallback): dump every
@@ -613,6 +667,49 @@ class ExoController(
      * symptom. Tell the web layer once per play, with the codec name and size,
      * so it can show the real reason instead of a blank screen. */
     private var noVideoReported = false
+    /* True when the error came from an audio renderer (the failing format is audio/...). */
+    private fun audioRendererFailed(e: PlaybackException): Boolean {
+        return try {
+            val ex = e as? androidx.media3.exoplayer.ExoPlaybackException ?: return false
+            if (ex.type != androidx.media3.exoplayer.ExoPlaybackException.TYPE_RENDERER) return false
+            val mime = ex.rendererFormat?.sampleMimeType ?: return false
+            mime.startsWith("audio/")
+        } catch (eA: Exception) { false }
+    }
+
+    /* Is the optional FFmpeg audio module (app/libs/media3-decoder-ffmpeg.aar) in this build and loaded?
+     * By reflection, so the app compiles and runs the same with or without it. */
+    private fun ffmpegAudioLinked(): Boolean {
+        return try {
+            val c = Class.forName("androidx.media3.decoder.ffmpeg.FfmpegLibrary")
+            (c.getMethod("isAvailable").invoke(null) as? Boolean) ?: false
+        } catch (eF: Throwable) { false }
+    }
+
+    /* One short line of the video/audio tracks and whether this device can decode each
+     * (ok / NO). Shown on the player error screen so a failure names the codec. */
+    private fun describeTracks(tracks: Tracks): String {
+        val parts = ArrayList<String>()
+        for (group in tracks.groups) {
+            val tag = when (group.type) {
+                androidx.media3.common.C.TRACK_TYPE_VIDEO -> "V"
+                androidx.media3.common.C.TRACK_TYPE_AUDIO -> "A"
+                else -> continue
+            }
+            for (i in 0 until group.length) {
+                val f = group.getTrackFormat(i)
+                parts.add(tag + " " + (f.sampleMimeType ?: f.codecs ?: "unknown") +
+                    (if (f.width > 0) " " + f.width + "x" + f.height else "") +
+                    (if (f.channelCount > 0) " " + f.channelCount + "ch" else "") +
+                    (if (f.sampleRate > 0) " " + f.sampleRate + "Hz" else "") +
+                    (if (group.isTrackSupported(i)) " ok" else " NO"))
+                if (parts.size >= 4) break
+            }
+            if (parts.size >= 4) break
+        }
+        return if (parts.isEmpty()) "" else " [trk: " + parts.joinToString("; ") + "]"
+    }
+
     private fun reportUnplayableVideo(tracks: Tracks) {
         if (noVideoReported) return
         var hasVideo = false
@@ -703,10 +800,14 @@ class ExoController(
 
     override fun play(url: String, startMs: Long, live: Boolean) {
         desiredLive = live
+        lastPlayUrl = url
+        lastPlayLive = live
         ensurePlayer()
         // Switching between live and VOD needs the other buffering profile: rebuild
         // the player instance (views and surface stay; only the ExoPlayer changes).
-        if (player != null && (playerLive != live || builtReserveSec != bufferReserveSec)) {
+        // The same rebuild switches the audio renderer preference after an audio decoder failure.
+        if (player != null && (playerLive != live || builtReserveSec != bufferReserveSec ||
+                builtPreferExtensionAudio != preferExtensionAudio)) {
             stopTicker()
             player?.release()
             player = null

@@ -61,7 +61,8 @@ html[data-vp="720"] .crash-trail-hint
 
 html[data-vp="720"] .ct-check input[type="checkbox"]:checked::after,
 html[data-vp="720"] .live-epg-ch.has-logo .live-epg-ch-num,
-html[data-vp="720"] .crash-trail-box
+html[data-vp="720"] .crash-trail-box,
+html[data-vp="720"] .perr-code
 { font-size: calc(20px * var(--txt-scale)); }
 
 html[data-vp="720"] .live-epg-logo-fb,
@@ -214,7 +215,6 @@ html[data-vp="720"] .cu-empty,
 html[data-vp="720"] .ploading-text,
 html[data-vp="720"] .perr-text,
 html[data-vp="720"] .perr-sub,
-html[data-vp="720"] .perr-code,
 html[data-vp="720"] .info-meta,
 html[data-vp="720"] .iepg-lbl,
 html[data-vp="720"] .iepg-title,
@@ -270,6 +270,9 @@ html[data-vp="720"] .live-top-mini-frame { width: 474px; height: 267px; }
 html[data-vp="720"] #qrCanvas { width: 213px; height: 213px; }
 html[data-vp="720"] .coffee-qr { width: 107px; height: 107px; }
 html[data-vp="720"] .livetv-fixed-top { height: 291px; }
+html[data-vp="720"] .livetv-fixed-top[data-top="compact"] { height: 185px; }
+html[data-vp="720"] .livetv-fixed-top[data-top="compact"] .live-top-mini-frame { width: 285px; height: 160px; }
+html[data-vp="720"] .livetv-fixed-top[data-top="off"] { height: 89px; }
 html[data-vp="720"] [data-section-content="movies"] .panel-cats, html[data-vp="720"] [data-section-content="series"] .panel-cats { width: 325px; }
 html[data-vp="720"] [data-section-content="livetv"] .panel-cats { width: 325px; }
 html[data-vp="720"] [data-section-content="movies"] .panel-info, html[data-vp="720"] [data-section-content="series"] .panel-info { width: 255px; }

@@ -863,6 +863,18 @@ var App = (function () {
                     vpw > 0 && vpw <= 1366 &&      // reports a small width, AND
                     dpr <= 1.25 &&                 // not a high-density (faked) panel, AND
                     !(cw && iw && cw >= iw * 1.4); // clientWidth isn't reporting a much larger real canvas
+                /* The Windows shell: a laptop at 125 or 150 percent display scaling reports a high DPR with a genuinely
+                 * small CSS width, so the width alone decides, and the window can be resized, so it is checked again then. */
+                if (window.XtivioWindows) {
+                    reallySmall = vpw > 0 && vpw <= 1366;
+                    try {
+                        window.addEventListener('resize', function () {
+                            var w = window.innerWidth || 1920;
+                            if (w <= 1366) document.documentElement.setAttribute('data-vp', '720');
+                            else document.documentElement.removeAttribute('data-vp');
+                        });
+                    } catch (eWinRs) {}
+                }
 
                 if (reallySmall) {
                     document.documentElement.setAttribute('data-vp', '720');
@@ -874,6 +886,7 @@ var App = (function () {
         try {
             var bootSt = Store.getSettings ? Store.getSettings() : {};
             applyTextSize(bootSt.textSize || 'normal');
+            applyLiveTopArea(bootSt.liveTopArea);
             /* Apply the saved language for the same reason: strings must be right
              * on FIRST paint, not swapped in afterwards.
              *
@@ -3927,7 +3940,14 @@ var App = (function () {
         var pmRefresh = document.querySelector('[data-focus-key="pair-refresh"]');
         if (pmRefresh) pmRefresh.addEventListener('click', function () { startPairFlow(); });
         var pmSkip = document.querySelector('[data-focus-key="pair-skip"]');
-        if (pmSkip) pmSkip.addEventListener('click', function () {
+        var pairCanRestore = false;
+        try { pairCanRestore = !!(window.XtivioBackup && XtivioBackup.isAvailable() && window.BackupUI && BackupUI.startRestore); } catch (ePr) {}
+        if (pmSkip && pairCanRestore) {
+            // Android: this slot offers "Restore Backup" instead of Exit (Back and Home already leave the app).
+            pmSkip.setAttribute('data-i18n', 'bk_restore_backup');
+            pmSkip.textContent = T('bk_restore_backup');
+            pmSkip.addEventListener('click', function () { BackupUI.startRestore(); });
+        } else if (pmSkip) pmSkip.addEventListener('click', function () {
             stopPairPoll();
             showExitDialog();
         });
@@ -3992,6 +4012,8 @@ var App = (function () {
             if (ccv) st.cacheVod = ccv.value;
             if (spa) st.sportsAllPl = spa.value;
             if (lll) st.liveListLogos = lll.value;
+            var ltEl = $('#setLiveTop');
+            if (ltEl) st.liveTopArea = ltEl.value;
             if (s) st.sync = s.value;
             if (sc) st.videoScale = sc.value;
             // Persist text-size selection.
@@ -4462,6 +4484,11 @@ var App = (function () {
         if (spaEl) spaEl.addEventListener('change', function () { saveSettingsDebounced(); });
         var lllEl = $('#setLiveLogos');
         if (lllEl) lllEl.addEventListener('change', function () { saveSettingsDebounced(); });
+        var ltEl2 = $('#setLiveTop');
+        if (ltEl2) ltEl2.addEventListener('change', function () {
+            applyLiveTopArea(ltEl2.value);
+            saveSettingsDebounced();
+        });
 
         /* View mode selects. The VOD control governs BOTH Movies and Series (they
          * share a render path and one preference), the Live control governs Live.
@@ -4551,6 +4578,18 @@ var App = (function () {
         });
     }
 
+    /* Live TV top area: 'standard' (the 16:9 preview with now and next), 'compact' (a smaller 16:9 preview with the current
+     * programme only) or 'off' (no preview; the guide's time buttons stay and OK plays the channel full screen). Sets
+     * data-top on #liveFixedTop; the CSS does the rest. Turning it off stops a preview that is playing. */
+    function applyLiveTopArea(v) {
+        var mode = (v === 'compact' || v === 'off') ? v : 'standard';
+        var el = document.getElementById('liveFixedTop');
+        if (el) el.setAttribute('data-top', mode);
+        if (mode === 'off') {
+            try { if (window.LiveTopMiniPlayer && LiveTopMiniPlayer.isActive && LiveTopMiniPlayer.isActive()) LiveTopMiniPlayer.stop(true); } catch (eLt) {}
+        }
+    }
+
     /* Apply text-size by setting data-text-size on
      * <html>. CSS in tv-scale.css reads this attribute and switches
      * --ui-scale between 0.80 (xsmall), 0.90 (small), 1.00 (normal),
@@ -4635,6 +4674,8 @@ var App = (function () {
         var ccv = $('#setCacheVod'); if (ccv) ccv.value = (st.cacheVod === 'off') ? 'off' : 'on';
         var spa = $('#setSportsAllPl'); if (spa) spa.value = (st.sportsAllPl === 'off') ? 'off' : 'on';
         var lll = $('#setLiveLogos'); if (lll) lll.value = (st.liveListLogos === 'on') ? 'on' : 'off';
+        var ltSel = $('#setLiveTop'); if (ltSel) ltSel.value = (st.liveTopArea === 'compact' || st.liveTopArea === 'off') ? st.liveTopArea : 'standard';
+        applyLiveTopArea(st.liveTopArea);
         if (s) s.value = st.sync || 'off';
         if (sc) { var sv = st.videoScale || 'contain'; if (sv === 'fill') sv = 'fill-h'; sc.value = sv; }
         var vVod = $('#setViewVod');
@@ -5195,6 +5236,37 @@ var App = (function () {
             }
         }
 
+        // Windows shell (mouse): a click on the picture does what OK does on a remote, it brings up the overlay, and a click on
+        // the picture while the overlay is open hides it. A double click toggles full screen. Clicks on the overlay's own
+        // buttons and seek bar are left alone. Not wired on any other platform.
+        if (window.XtivioWindows) {
+            var winPlayerEl = $('#player');
+            if (winPlayerEl) {
+                winPlayerEl.addEventListener('click', function (e) {
+                    var t = e.target;
+                    if (t && t.closest && t.closest('#infoOverlay, button, a, input, .player-error')) return;
+                    var ov = $('#infoOverlay');
+                    if (ov && ov.classList.contains('show')) Player.hideOverlay(); else Player.showOverlay();
+                });
+                // Pointer auto-hide: after 3 s without movement the pointer disappears over the picture
+                // and comes back on the next move. Armed on movement and when playback starts.
+                var winCurTimer = null;
+                var winCurArm = function () {
+                    winPlayerEl.classList.remove('cursor-idle');
+                    if (winCurTimer) clearTimeout(winCurTimer);
+                    winCurTimer = setTimeout(function () { winPlayerEl.classList.add('cursor-idle'); }, 3000);
+                };
+                winPlayerEl.addEventListener('mousemove', winCurArm);
+                winPlayerEl.addEventListener('mousedown', winCurArm);
+                try { if (window.Player && Player.onStateEvent) Player.onStateEvent(function (type) { if (type === 'ready') winCurArm(); }); } catch (eCur) {}
+                winPlayerEl.addEventListener('dblclick', function (e) {
+                    var t = e.target;
+                    if (t && t.closest && t.closest('#infoOverlay, button, a, input')) return;
+                    try { window.chrome.webview.postMessage({ t: 'fullscreen' }); } catch (eFs) {}
+                });
+            }
+        }
+
         // Prev/next-channel buttons — replace the removed swipe gesture above.
         // Originally wired to handleChannelUpDown(), the same path
         // remote CH+/CH- keys use — but that function explicitly no-ops
@@ -5409,12 +5481,22 @@ var App = (function () {
             openMini();
         });
 
+        // Series: open the season/episode picker from the player (progress of this episode is kept first).
+        var episodesBtn = $('#infoEpisodesBtn');
+        if (episodesBtn) episodesBtn.addEventListener('click', function () {
+            var curEp = Player.currentChannel();
+            if (!curEp || !UI.openSeriesPickerForItem) return;
+            Player.hideOverlay();
+            saveCurrentVodProgress();
+            UI.openSeriesPickerForItem(curEp);
+        });
+
         var infoBtn = $('#infoInfoBtn');
         if (infoBtn) infoBtn.style.display = 'none';
 
         var speedBtn = $('#infoSpeedBtn');
         if (speedBtn) speedBtn.addEventListener('click', function () {
-            var values = (Player.speedValues && Player.speedValues()) || [0.5, 0.75, 1, 1.25, 1.5, 2];
+            var values = (Player.speedValues && Player.speedValues()) || [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
             var speeds = [];
             for (var sv = 0; sv < values.length; sv++) speeds.push(values[sv] + 'x');
             var vidEl = document.querySelector('#videoEl') || document.querySelector('.player-stage video');
@@ -6339,7 +6421,13 @@ var App = (function () {
 
         Remote.on('play',  function () { Player.togglePause(); });
         Remote.on('pause', function () { Player.togglePause(); });
-        Remote.on('stop',  function () { if (activeScreenId() === 'player') exitPlayer(); });
+        Remote.on('stop',  function () {
+            if (activeScreenId() === 'player') { exitPlayer(); return; }
+            // Stop with the Live TV mini preview running: same as Back (stop, return to the row).
+            if (activeScreenId() === 'home' && window.LiveTopMiniPlayer && LiveTopMiniPlayer.isActive && LiveTopMiniPlayer.isActive()) {
+                LiveTopMiniPlayer.stopAndReturn();
+            }
+        });
 
         Remote.on('info',  function () { if (activeScreenId() === 'player') Player.showOverlay(); });
         Remote.on('menu',  function () { handleMenu(); });
@@ -7904,7 +7992,9 @@ var App = (function () {
             }
             if (dir === 'up') {
                 var topExpand = document.getElementById('liveTopMiniExpand');
-                if (topExpand) { Focus.focus(topExpand); return; }
+                if (topExpand && topExpand.offsetParent !== null) { Focus.focus(topExpand); return; }
+                // Top area Off or Compact without the preview showing: go to the guide's time buttons instead.
+                if (Focus.focusKey('epg-time-prev')) return;
             }
             return;
         }
@@ -9394,7 +9484,9 @@ var App = (function () {
     }
 
     /* ========== Player helpers ========== */
-    function exitPlayer() {
+    /* Saves the playing movie/episode to Continue Watching (or forgets a finished movie). Used on exit and
+     * when the player's episode picker is opened, so the episode left behind keeps its place. */
+    function saveCurrentVodProgress() {
         var cur = Player.currentChannel();
         var isVodLike = cur && (cur.type === 'vod' || cur.type === 'series' ||
             (cur.type === 'stalker' && (cur.stalkerKind === 'vod' || cur.stalkerKind === 'series')));
@@ -9417,10 +9509,21 @@ var App = (function () {
                     // Xtream seemed fine while only Stalker was broken. Cleared here so a resumed Stalker VOD/series
                     // item re-resolves exactly like a fresh play.
                     var isStalkerVodLike = cur.type === 'stalker' && (cur.stalkerKind === 'vod' || cur.stalkerKind === 'series');
+                    // Watched to the end (95 percent, or under a minute left)?
+                    var doneWatching = (pos.currentTime / pos.duration >= 0.95) || (pos.duration - pos.currentTime < 60 && pos.duration > 120);
+                    var isEpisode = !!(cur.parentSeriesId || cur.seriesId || (cur.season != null && cur.season !== ''));
+                    if (doneWatching && !isEpisode) {
+                        // A finished movie leaves Continue Watching.
+                        Store.forgetWatched(cur);
+                        throw 'done';
+                    }
                     Store.addVodHistory({
                         id: cur.id, name: cur.name, url: isStalkerVodLike ? '' : cur.url, logo: cur.logo,
                         type: cur.type, category: cur.category, playlistId: cur.playlistId,
                         playlistName: cur.playlistName, timestamp: Date.now(),
+                        // Series: which show/season/episode, so Continue Watching resumes that episode (or moves to the next).
+                        seriesId: cur.seriesId, parentSeriesId: cur.parentSeriesId, season: cur.season, episode: cur.episode,
+                        completed: doneWatching ? true : undefined,
                         progress: pos.currentTime / pos.duration,
                         currentTime: pos.currentTime, duration: pos.duration,
                         // Stalker/MAG content resolves its stream per-play from these,
@@ -9432,8 +9535,15 @@ var App = (function () {
                 }
             } catch (e) {}
         }
+    }
+
+    function exitPlayer() {
+        saveCurrentVodProgress();
         Player.stop();
         closeMini();
+        // Hold off focus-stealing timers while the list restores its remembered item (1.0.14.4).
+        window._playerReturnGuard = true;
+        setTimeout(function () { window._playerReturnGuard = false; }, 1500);
         UI.showScreen('home');
         try { if (window.UI && UI.refreshVodProgressBars) UI.refreshVodProgressBars(); } catch (e2) {}
 

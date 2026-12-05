@@ -244,6 +244,8 @@ var UI = (function () {
      * when focus is still on/absent-from the hidden column (never yanks focus the
      * user has already moved elsewhere). */
     function landCardFocusOnBar(section, catListEl) {
+        // Back from the player: showSection() restores the remembered card itself.
+        if (window._playerReturnGuard) return;
         var vmSection = (section === 'series') ? 'series' : (section === 'livetv') ? 'live' : 'movies';
         if (!(Store.getViewMode && Store.getViewMode(vmSection) === 'card')) return;
         var barId = (section === 'series') ? 'seriesCardBar' : (section === 'livetv') ? 'liveCardBar' : 'movieCardBar';
@@ -893,6 +895,8 @@ var UI = (function () {
                 showSeriesEpisodes(ch._seriesData, ch._seriesPlaylist);
                 return;
             }
+            // Continue Watching: a series entry watched to the end moves on to the next episode.
+            if (opts.showRemoveFromCW && ch && ch.completed && (ch.type === 'series' || (ch.type === 'stalker' && ch.stalkerKind === 'series'))) { resumeNextEpisode(ch); return; }
             tryPlay(ch);
         });
         attachLongPressFavorite(card, ch);
@@ -1187,7 +1191,100 @@ var UI = (function () {
         return false;
     }
 
+    /* A whole series (a favourite, a search hit without its data) is opened in the season / episode picker,
+     * never played from its first episode. Episodes (they carry a parent series, season or episode) play directly. */
+    function playlistById(id) {
+        var pls = Store.getPlaylists() || [];
+        for (var i = 0; i < pls.length; i++) { if (pls[i].id === id) return pls[i]; }
+        return null;
+    }
+    function isEpisodeItem(ch) {
+        return !!(ch && (ch.parentSeriesId || (ch.season != null && ch.season !== '') || (ch.episode != null && ch.episode !== '')));
+    }
+    function seriesLevelOpener(ch) {
+        if (!ch || isEpisodeItem(ch)) return null;
+        var pl = playlistById(ch.playlistId) || playlistById(Store.getActivePlaylistId());
+        if (!pl) return null;
+        if (ch.type === 'stalker' && ch.stalkerKind === 'series' && pl.type === 'stalker' && (ch.stalkerEpisode == null || ch.stalkerEpisode === '')) {
+            return function () {
+                openStalkerSeriesSeasons({ id: ch.id, seriesId: ch.stalkerId || ch.id, name: ch.name, logo: ch.logo, category: ch.category }, pl);
+            };
+        }
+        var m = (ch.type === 'series' && pl.type === 'xtream' && !ch.url) ? /^series-(\d+)$/.exec(String(ch.id || '')) : null;
+        if (m) {
+            return function () { showSeriesEpisodes({ series_id: m[1], name: ch.name, cover: ch.logo }, pl); };
+        }
+        return null;
+    }
+
+    /* Continue Watching, series entry that was watched to the end: go to the NEXT episode (Xtream), else the picker. */
+    function stripEpisodeTag(name) {
+        return String(name || '').replace(/\s*(?:S\d+\s*E\d+|\u00b7.*)$/i, '').replace(/^\s+|\s+$/g, '');
+    }
+    function resumeNextEpisode(ch) {
+        var pl = playlistById(ch.playlistId);
+        var sid = ch.parentSeriesId || ch.seriesId;
+        var base = stripEpisodeTag(ch.name);
+        if (!pl || !sid) { tryPlay(ch); return; }
+        if (pl.type !== 'xtream') {
+            // Stalker: the season picker (episodes need the portal's season data).
+            if (pl.type === 'stalker') openStalkerSeriesSeasons({ id: sid, seriesId: sid, name: base, logo: ch.logo, category: ch.category }, pl);
+            else tryPlay(ch);
+            return;
+        }
+        UI.toast(T('loading_episodes_2'), null);
+        Api.xtreamSeriesInfo(pl.host, pl.user, pl.pass, sid).then(function (info) {
+            var raw = (info && info.episodes) || {};
+            var keys = [];
+            for (var k in raw) if (raw.hasOwnProperty(k)) keys.push(k);
+            keys.sort(function (a, b) { return parseInt(a, 10) - parseInt(b, 10); });
+            var flat = [];
+            for (var si = 0; si < keys.length; si++) {
+                var arr = raw[keys[si]] || [];
+                for (var ei = 0; ei < arr.length; ei++) flat.push({ sKey: keys[si], ep: arr[ei], num: (arr[ei].episode_num || (ei + 1)) });
+            }
+            var at = -1;
+            for (var i = 0; i < flat.length; i++) {
+                if (String(flat[i].sKey) === String(ch.season) && String(flat[i].num) === String(ch.episode)) { at = i; break; }
+            }
+            var nx = (at >= 0 && at + 1 < flat.length) ? flat[at + 1] : null;
+            if (!nx) { showSeriesEpisodes({ series_id: sid, name: base, cover: ch.logo }, pl); return; }
+            var ext = nx.ep.container_extension || 'mp4';
+            tryPlay({
+                id: 'series-' + nx.ep.id,
+                seriesId: sid, parentSeriesId: sid,
+                name: base + ' S' + nx.sKey + 'E' + nx.num,
+                url: pl.host.replace(/\/$/, '') + '/series/' + encodeURIComponent(pl.user) + '/' + encodeURIComponent(pl.pass) + '/' + nx.ep.id + '.' + ext,
+                logo: ch.logo || '', category: 'Series', number: 0,
+                season: nx.sKey, episode: nx.num,
+                playlistId: pl.id, playlistName: pl.name, type: 'series'
+            });
+        })['catch'](function () { showSeriesEpisodes({ series_id: sid, name: base, cover: ch.logo }, pl); });
+    }
+
+    /* From the player: open the season/episode picker of the series the playing episode belongs to. */
+    function openSeriesPickerForItem(ch) {
+        var pl = ch && (playlistById(ch.playlistId) || playlistById(Store.getActivePlaylistId()));
+        var sid = ch && (ch.parentSeriesId || ch.seriesId);
+        if (!pl || !sid) return false;
+        var base = stripEpisodeTag(ch.name);
+        if (pl.type === 'stalker') openStalkerSeriesSeasons({ id: sid, seriesId: sid, name: base, logo: ch.logo, category: ch.category }, pl);
+        else if (pl.type === 'xtream') showSeriesEpisodes({ series_id: sid, name: base, cover: ch.logo }, pl);
+        else return false;
+        return true;
+    }
+
     function tryPlay(ch) {
+        // A series favourite / search hit opens the season and episode picker instead of playing episode one.
+        var seriesOpen = seriesLevelOpener(ch);
+        if (seriesOpen) {
+            if (window.Access && Access.isEnabled && Access.isEnabled() && !Access.isUnlocked() && isUiItemLocked(ch)) {
+                Access.requirePin(T('ui_unlock_series'), function (ok) { if (ok) { Access.unlock(); seriesOpen(); } });
+                return;
+            }
+            seriesOpen();
+            return;
+        }
         ch = vodPlayItem(ch);
         // Two playback gates, both satisfied by a PIN that opens the short content
         // unlock window (NOT canProtected(), which is the always-strict per-action
@@ -1212,7 +1309,9 @@ var UI = (function () {
 
         // Live TV: first OK = mini preview, second OK = fullscreen
         var isStalkerLive = ch && ch.type === 'stalker' && ch.stalkerKind !== 'vod' && ch.stalkerKind !== 'series';
-        if (sName === 'livetv' && ch && (!ch.type || ch.type === 'live' || ch.type === 'xtream' || ch.type === 'm3u' || isStalkerLive)) {
+        var topOff = false;
+        try { topOff = (Store.getSettings().liveTopArea === 'off'); } catch (eTo) {}
+        if (sName === 'livetv' && !topOff && ch && (!ch.type || ch.type === 'live' || ch.type === 'xtream' || ch.type === 'm3u' || isStalkerLive)) {
             var curMini = window.LiveTopMiniPlayer && LiveTopMiniPlayer.currentChannel ? LiveTopMiniPlayer.currentChannel() : null;
             Store.setLastChannel(ch);
             if (curMini && curMini.id === ch.id && LiveTopMiniPlayer.isActive && LiveTopMiniPlayer.isActive()) {
@@ -1381,6 +1480,7 @@ var UI = (function () {
                 id: ch.id, name: ch.name, url: isStalkerVodLikeDP ? '' : ch.url, logo: ch.logo,
                 type: ch.type, category: ch.category, playlistId: ch.playlistId,
                 playlistName: ch.playlistName, timestamp: Date.now(),
+                seriesId: ch.seriesId, parentSeriesId: ch.parentSeriesId, season: ch.season, episode: ch.episode,
                 progress: ch.progress || 0,
                 currentTime: ch.currentTime || 0,
                 duration: ch.duration || 0,
@@ -5235,6 +5335,12 @@ var UI = (function () {
         ch.progress = hist.progress || 0;
         ch.currentTime = hist.currentTime || 0;
         ch.duration = hist.duration || 0;
+        // Series entry: the show / season / episode it was last played at, and whether it was finished.
+        if (hist.parentSeriesId && !ch.parentSeriesId) ch.parentSeriesId = hist.parentSeriesId;
+        if (hist.seriesId && !ch.seriesId) ch.seriesId = hist.seriesId;
+        if (hist.season != null && ch.season == null) ch.season = hist.season;
+        if (hist.episode != null && ch.episode == null) ch.episode = hist.episode;
+        if (hist.completed) ch.completed = true; else if (ch.completed) ch.completed = false;
         return ch;
     }
 
@@ -6290,7 +6396,7 @@ var UI = (function () {
 
                 // Status badge instead of inline buttons
                 if (isActive) {
-                    var badge = el('div', { 'class': 'pl-badge', 'text': T('active') });
+                    var badge = el('div', { 'class': 'pl-badge pl-badge-active', 'text': T('active') });
                     info.appendChild(badge);
                 }
                 // Credentials-needed badge. MUST use the same check as the load
@@ -6358,6 +6464,7 @@ var UI = (function () {
                             wrap.addEventListener('click', function (ev) {
                                 if (ev && ev.preventDefault) ev.preventDefault();
                                 if (ev && ev.stopPropagation) ev.stopPropagation();
+                                plReturnKey = 'plct-' + key + '-' + pl.id; plReturnAt = Date.now();
                                 var cur = Store.getPlaylistContentTypes(pl.id);
                                 var next = { live: cur.live, movies: cur.movies, series: cur.series };
                                 next[key] = !next[key];
@@ -6387,6 +6494,7 @@ var UI = (function () {
                     epgWrap.addEventListener('click', function (ev) {
                         if (ev && ev.preventDefault) ev.preventDefault();
                         if (ev && ev.stopPropagation) ev.stopPropagation();
+                        plReturnKey = 'plct-epg-' + pl.id; plReturnAt = Date.now();
                         var cur = Store.getPlaylistEpgEnabled(pl.id);
                         if (window.App && App.setPlaylistEpg) {
                             App.setPlaylistEpg(pl.id, !cur);
@@ -6398,6 +6506,7 @@ var UI = (function () {
 
                 // On click/OK: open action sheet
                 card.addEventListener('click', function () {
+                    plReturnKey = 'pl-' + pl.id; plReturnAt = Date.now();
                     var items = [];
                     // If this is a "shell" synced from another device (creds
                     // stripped, none entered on this device yet), surface credential
@@ -6482,8 +6591,31 @@ var UI = (function () {
                 list.appendChild(card);
             })(pls[i]);
         }
+        // After an action (set active, edit, refresh, delete, toggle) the list is rebuilt and
+        // focus would be lost or sent to the top: put it back on the card that was used.
+        if (plReturnKey && Date.now() - plReturnAt < 60000) restorePlaylistFocus(0); else plReturnKey = null;
         // ensureCoffeeCard() call removed from here — the
         // card moved to the settings section. See showSection('settings').
+    }
+
+    var plReturnKey = null, plReturnAt = 0;
+    function restorePlaylistFocus(n) {
+        var key = plReturnKey;
+        if (!key) return;
+        setTimeout(function () {
+            if (plReturnKey !== key) return;
+            var act = document.querySelector('.content-section.active');
+            if (!act || act.getAttribute('data-section-content') !== 'playlists') { plReturnKey = null; return; }
+            // A sheet or dialog is open (e.g. the edit form): wait, try again shortly.
+            if (document.querySelector('#modalLayer .modal-card')) { if (n < 12) restorePlaylistFocus(n + 1); else plReturnKey = null; return; }
+            var cur = Focus.current(), ck = cur && cur.getAttribute ? cur.getAttribute('data-focus-key') : null;
+            if (ck === key) { plReturnKey = null; return; }
+            if (Focus.focusKey(key)) { plReturnKey = null; return; }
+            // The card is gone (deleted): land on the first card instead of nothing.
+            var first = document.querySelector('#plList .pl-card');
+            if (first) { Focus.focusKey(first.getAttribute('data-focus-key')); }
+            plReturnKey = null;
+        }, n === 0 ? 120 : 250);
     }
 
     function ensureCoffeeCard() {
@@ -6809,7 +6941,12 @@ var UI = (function () {
             if (window.Focus && Focus.refresh) Focus.refresh();
             // Don't auto-focus on player screen — it has its own focus handling
             if (id !== 'player') {
-                setTimeout(function () { Focus.focusFirstIn(s); }, 50);
+                setTimeout(function () {
+                    // Returning from the player: showSection() restores the remembered item itself.
+                    // Focusing the first item here would steal focus and overwrite that memory.
+                    if (window._playerReturnGuard) return;
+                    Focus.focusFirstIn(s);
+                }, 50);
             }
         }
     }
@@ -6825,6 +6962,7 @@ var UI = (function () {
 
     // Continuously track focus — only memorize elements inside content sections
     Focus.onChange(function(prev, curr) {
+        if (window._playerReturnGuard) return;
         if (curr && curr.getAttribute && curr.getAttribute('data-focus-key')) {
             var section = null;
             var p = curr.parentNode;
@@ -7010,6 +7148,12 @@ var UI = (function () {
                     // the first grid card, then retrying while the async grid fills.
                     if ((name === 'movies' || name === 'series') &&
                         (Store.getViewMode && Store.getViewMode(name) === 'card')) {
+                        // The grid may still be filling: keep retrying for the remembered card
+                        // before settling for the action bar (Back-from-player landed on the bar).
+                        if (memKey2 && attempt < 4) {
+                            setTimeout(function () { tryRestoreFocus(attempt + 1); }, 300);
+                            return;
+                        }
                         var barId = (name === 'series' ? 'seriesCardBar' : 'movieCardBar');
                         var gridCardId = (name === 'series' ? 'seriesList' : 'movieList');
                         var barEl = document.getElementById(barId);
@@ -7268,6 +7412,7 @@ var UI = (function () {
         shiftLiveEpg: function (hours) { if (_liveShiftEpgFn) _liveShiftEpgFn(hours); },
         updateLiveNowBar: updateLiveNowBar,
         tryPlay: tryPlay,
+        openSeriesPickerForItem: openSeriesPickerForItem,
         confirmRemoveFromCW: confirmRemoveFromCW,
         setActivePlaylistChip: setActivePlaylistChip,
         getChannelsCount: function () { return ALL_CHANNELS ? ALL_CHANNELS.length : 0; },

@@ -300,6 +300,8 @@ var Store = (function () {
             sportsAllPl: 'on',
             // Channel logo in the Live TV list (guide) rows. Off by default: it loads one image per visible row.
             liveListLogos: 'off',
+            // Live TV top area (the preview player above the guide): 'standard', 'compact' or 'off'. Device-local, see DEVICE_LOCAL_SETTINGS in cloudsync.js.
+            liveTopArea: 'standard',
             // View mode per content section: 'list' (the classic two-pane category
             // list + rows) or 'card' (a full-width poster grid with a top action bar
             // and a category dropdown). Keyed by section so Live, Movies and Series
@@ -640,9 +642,28 @@ var Store = (function () {
             var h = get('vodHistory', []);
             // Remove existing entry for same id IN THE SAME PLAYLIST
             h = h.filter(function (x) { return x.id !== item.id || (x.playlistId || '') !== (item.playlistId || ''); });
+            // Series: Continue Watching keeps ONE entry per show (the episode watched last), not a card per episode.
+            var spid = item.parentSeriesId || item.seriesId;
+            if (spid) h = h.filter(function (x) { return (x.parentSeriesId || x.seriesId) !== spid || (x.playlistId || '') !== (item.playlistId || ''); });
             h.unshift(item); // newest first
             if (h.length > 20) h = h.slice(0, 20);
             set('vodHistory', h);
+        },
+        // A title that has been watched to the end leaves Continue Watching: drops the VOD history entry and any
+        // live-typed "recent" copy of the same title in the same playlist.
+        forgetWatched: function (item) {
+            if (!item) return;
+            var pid = item.playlistId || '';
+            function same(x) {
+                if ((x.playlistId || '') !== pid) return false;
+                return (item.id && x.id === item.id) || (item.url && x.url === item.url) || (item.name && x.name === item.name);
+            }
+            var vh = get('vodHistory', []) || [];
+            var vh2 = vh.filter(function (x) { return !same(x); });
+            if (vh2.length !== vh.length) set('vodHistory', vh2);
+            var rc = get('recentChannels', []) || [];
+            var rc2 = rc.filter(function (x) { return !same(x); });
+            if (rc2.length !== rc.length) set('recentChannels', rc2);
         },
         // Remove a Continue Watching entry by key (id or url) from BOTH the VOD
         // history and the recent-channels list, so one call covers vod/series and

@@ -589,9 +589,33 @@ var StalkerDirect = (function () {
         throw E(failMsg || 'Portal did not return a stream link', 'bad_response');
     }
 
+    /* Some portals build the link from stream, extension and play_token read as separate request parameters, which is how a MAG
+     * box sends them: only the space after "ffmpeg" is encoded and the & inside the cmd stay raw. Sent as one encoded cmd value
+     * (the usual way), such a portal answers with an empty stream= and no id. So when the encoded request brings back no usable
+     * link and the cmd carries parameters, the same request is sent the box way. A portal that needed it is remembered. */
+    var rawLinkPortals = {};
     function createLink(pl, sess, cmd) {
-        return call(pl, sess, 'type=itv&action=create_link&cmd=' + encodeURIComponent(cmd || '')).then(function (js) {
-            return { url: linkFromJs(js, 'Portal did not return a stream link'), via: 'create_link' };
+        var key = keyOf(pl);
+        function encoded() {
+            return call(pl, sess, 'type=itv&action=create_link&cmd=' + encodeURIComponent(cmd || '')).then(function (js) {
+                return { url: linkFromJs(js, 'Portal did not return a stream link'), via: 'create_link' };
+            });
+        }
+        function raw() {
+            return call(pl, sess, 'action=create_link&type=itv&cmd=' + String(cmd || '').replace(/ /g, '%20')).then(function (js) {
+                return { url: linkFromJs(js, 'Portal did not return a stream link'), via: 'create_link-raw' };
+            });
+        }
+        var hasParams = /\?[^\s]*[A-Za-z_]=/.test(String(cmd || ''));
+        if (hasParams && rawLinkPortals[key]) {
+            return raw().then(null, function (e) {
+                if (e && (e.code === 'auth' || e.code === 'limit' || e.code === 'network')) throw e;
+                return encoded();
+            });
+        }
+        return encoded().then(null, function (e) {
+            if (!hasParams || !e || e.code !== 'bad_response') throw e;
+            return raw().then(function (r) { rawLinkPortals[key] = true; return r; }, function () { throw e; });
         });
     }
 
@@ -635,7 +659,19 @@ var StalkerDirect = (function () {
     function resolveLink(pl, cmd, channelId, genreId, fresh) {
         // A saved cmd that already holds a real stream URL needs no portal call at all.
         var saved = extractStreamUrl(cmd);
-        if (saved && !fresh) return Promise.resolve({ url: saved, via: 'cmd' });
+        if (saved && !fresh) {
+            // A portal that only issues a playable link through create_link (see createLink): its listed address
+            // carries a token that is not accepted, so ask for the link first and keep the listed address as the fallback.
+            if (rawLinkPortals[keyOf(pl)] && /[?&]play_token=/.test(saved)) {
+                return withSession(pl, function (sess) {
+                    return createLink(pl, sess, cmd).then(null, function (e) {
+                        if (e && e.code === 'auth') throw e;
+                        return { url: saved, via: 'cmd' };
+                    });
+                });
+            }
+            return Promise.resolve({ url: saved, via: 'cmd' });
+        }
         if (fresh) return freshLink(pl, cmd, channelId, genreId);
         return withSession(pl, function (sess) {
             if (channelId && cmd) {

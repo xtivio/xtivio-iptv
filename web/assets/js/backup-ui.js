@@ -168,5 +168,5 @@ var BackupUI = (function () {
         btn.addEventListener('click', openMenu);
     }
 
-    return { bindSettings: bindSettings, openMenu: openMenu };
+    return { bindSettings: bindSettings, openMenu: openMenu, startRestore: startRestore };
 })();

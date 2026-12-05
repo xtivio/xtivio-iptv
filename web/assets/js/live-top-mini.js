@@ -7,7 +7,27 @@ var LiveTopMiniPlayer = (function () {
     var loadingStartedAt = 0;
     var loadingReadyTimer = null;
     var loadingFailTimer = null;
-    var MINI_LOAD_TIMEOUT_MS = 15000;
+    /* Same start deadline as the main player for live (APP_CONFIG.START_DEADLINE_LIVE_MS, 12 s). */
+    var MINI_LOAD_TIMEOUT_MS = ((typeof APP_CONFIG !== 'undefined' && APP_CONFIG && APP_CONFIG.START_DEADLINE_LIVE_MS) || 12000);
+    // ExoPlayer path: the <video> watchdog cannot hear Exo, so Exo gets its own timers
+    // (without them a dead stream spun forever in the mini preview while the full
+    // player would give up with an error).
+    var exoWatchTimer = null;       // engine confirmed as exo but no 'ready' yet
+    var exoStallTimer = null;       // buffering for too long after playing
+    var MINI_EXO_START_MS = MINI_LOAD_TIMEOUT_MS;
+    var MINI_EXO_STALL_MS = 15000;
+    function clearExoTimers() {
+        if (exoWatchTimer) { clearTimeout(exoWatchTimer); exoWatchTimer = null; }
+        if (exoStallTimer) { clearTimeout(exoStallTimer); exoStallTimer = null; }
+    }
+    function miniGiveUp() {
+        clearExoTimers();
+        if (!active) return;
+        try { if (window.Player && Player.stop) Player.stop(); } catch (eG) {}
+        stopExoBoundsTracking();
+        exoStateActive = false;
+        onMiniVideoError();
+    }
     var videoEl = null;
     var originalParent = null;
     // See onPlayerStateEvent below — true once player.js has actually
@@ -27,11 +47,30 @@ var LiveTopMiniPlayer = (function () {
         var close = $('liveTopMiniClose');
         
         if (expand) expand.addEventListener('click', function () { expandToFull(); });
-        if (close) close.addEventListener('click', function () {
-            stop(false);
-            var chList = $('liveChList');
-            if (chList && chList.querySelector('.focusable')) Focus.focusFirstIn(chList);
-        });
+        if (close) close.addEventListener('click', function () { stopAndReturn(); });
+    }
+
+    // Stop the preview and put focus back on the row it was started from (same as Back).
+    // Focus moves to the row FIRST: the Stop button disappears with the preview, and focus
+    // left on a vanished button gets re-assigned to the top of the list by the focus
+    // recovery (seen on a phone, where that pass lands after the first re-check).
+    function stopAndReturn() {
+        var fk = _lastFocusBeforeMini;
+        try { if (fk) Focus.focusKey(fk); } catch (e0) {}
+        stop(false);
+        var tries = 0;
+        (function settle() {
+            var cur = null;
+            try { var c = Focus.current(); cur = c && c.getAttribute ? c.getAttribute('data-focus-key') : null; } catch (e1) {}
+            if (fk && cur === fk) { if (tries >= 2) return; }
+            else if (fk && (!cur || cur === 'live-top-mini-close' || cur === 'live-top-mini-expand' || cur.indexOf('gch-') === 0 || cur.indexOf('ch-') === 0)) {
+                try { Focus.focusKey(fk); } catch (e2) {}
+            } else if (!fk) {
+                var chList = $('liveChList');
+                if (!cur && chList && chList.querySelector('.focusable')) Focus.focusFirstIn(chList);
+            }
+            if (++tries < 4) setTimeout(settle, 120);
+        })();
     }
 
     function setPlaceholder(s) { 
@@ -270,6 +309,8 @@ var LiveTopMiniPlayer = (function () {
                 // The DOM-video watchdog can never hear a real signal for
                 // exo — stop it before it fires a false failure.
                 if (loadingFailTimer) { clearTimeout(loadingFailTimer); loadingFailTimer = null; }
+                clearExoTimers();
+                exoWatchTimer = setTimeout(function () { exoWatchTimer = null; miniGiveUp(); }, MINI_EXO_START_MS);
                 startExoBoundsTracking();
             } else if (exoStateActive) {
                 // Engine moved away from exo (e.g. player.js's own error ->
@@ -277,18 +318,27 @@ var LiveTopMiniPlayer = (function () {
                 // fullscreen default and hand off to the normal <video>-DOM
                 // path, which handles native/hlsjs playback fine already.
                 exoStateActive = false;
+                clearExoTimers();
                 stopExoBoundsTracking();
+                // Back on the <video> path (native/hls.js): its own watchdog applies again.
+                startLoadWatchdog();
             }
             return;
         }
         if (!exoStateActive) return; // everything below is exo-only; native/hlsjs already has its own DOM-event path
         if (type === 'ready') {
+            clearExoTimers();
             onMiniVideoReady();
         } else if (type === 'error') {
+            clearExoTimers();
             onMiniVideoError();
             stopExoBoundsTracking();
         } else if (type === 'buffering') {
             onMiniVideoLoading();
+            // Buffering with no end: give up instead of spinning for ever.
+            if (detail) {
+                if (!exoStallTimer && !exoWatchTimer) exoStallTimer = setTimeout(function () { exoStallTimer = null; miniGiveUp(); }, MINI_EXO_STALL_MS);
+            } else if (exoStallTimer) { clearTimeout(exoStallTimer); exoStallTimer = null; }
         }
     }
 
@@ -443,6 +493,7 @@ var LiveTopMiniPlayer = (function () {
         }
 
         stopExoBoundsTracking();
+        clearExoTimers();
         try { if (window.Player && Player.offStateEvent) Player.offStateEvent(onPlayerStateEvent); } catch (e) {}
 
         unbindLoadingEvents();
@@ -503,6 +554,7 @@ var LiveTopMiniPlayer = (function () {
         // fullscreen uncovered while the WebView's own CSS repaint catches up.
         if (window.Player && Player.stop) Player.stop();
         stopExoBoundsTracking();
+        clearExoTimers();
         try { if (window.Player && Player.offStateEvent) Player.offStateEvent(onPlayerStateEvent); } catch (e) {}
         unbindLoadingEvents();
         if (loadingReadyTimer) { clearTimeout(loadingReadyTimer); loadingReadyTimer = null; }
@@ -525,6 +577,7 @@ var LiveTopMiniPlayer = (function () {
         suspended = false;
         exoStateActive = false;
         stopExoBoundsTracking();
+        clearExoTimers();
         try { if (window.Player && Player.offStateEvent) Player.offStateEvent(onPlayerStateEvent); } catch (e) {}
         unbindLoadingEvents();
         setLoading(false);
@@ -557,6 +610,7 @@ var LiveTopMiniPlayer = (function () {
         if (window.Player && Player.stop) Player.stop();
         exoStateActive = false;
         stopExoBoundsTracking();
+        clearExoTimers();
         try { if (window.Player && Player.offStateEvent) Player.offStateEvent(onPlayerStateEvent); } catch (e) {}
         unbindLoadingEvents();
         setLoading(false);
@@ -585,6 +639,7 @@ var LiveTopMiniPlayer = (function () {
         currentChannel: function () { return current; },
         prepareAfterFullReturn: prepareAfterFullReturn,
         isActive: function () { return active; },
-        lastFocusKey: function () { return _lastFocusBeforeMini; }
+        lastFocusKey: function () { return _lastFocusBeforeMini; },
+        stopAndReturn: stopAndReturn
     };
 })();

@@ -38,7 +38,7 @@ plugins {
  *                the output filename, and what config.js's INSTALL_TOKEN
  *                must match exactly (checked by version-bump-check.py).
  */
-def xtivioVersion = "1.0.13"                         // <-- bump the PATCH number at each real release
+def xtivioVersion = "1.0.14"                         // <-- bump the PATCH number at each real release
 def xtivioInternalBuild = 9                        // <-- bump 0-9 per delta within one release cycle
 def xtivioVersionParts = xtivioVersion.tokenize('.').collect { it.toInteger() }
 def xtivioVersionCode = xtivioVersionParts[0] * 1000000 + xtivioVersionParts[1] * 10000 + xtivioVersionParts[2] * 100 + xtivioInternalBuild
@@ -136,12 +136,18 @@ dependencies {
     // Media3 (ExoPlayer) — native playback for the containers/codecs the Android
     // WebView cannot handle: MKV/AVI, HEVC/H.265, AC3/EAC3/DTS. All media3
     // modules MUST share the same version. 1.11.0 is the current stable line
-    // (requires minSdk 23).
+    // (requires minSdk 23). Optional FFmpeg audio decoders: see android/ffmpeg-audio/README.md.
     def media3_version = "1.11.0"
     implementation "androidx.media3:media3-exoplayer:$media3_version"
     implementation "androidx.media3:media3-exoplayer-hls:$media3_version"
     implementation "androidx.media3:media3-datasource:$media3_version"
     implementation "androidx.media3:media3-common:$media3_version"
+
+    // Optional: FFmpeg audio decoders (LGPL, built without --enable-gpl). See android/ffmpeg-audio/README.md.
+    def ffmpegAudioAar = file('libs/media3-decoder-ffmpeg.aar')
+    if (ffmpegAudioAar.exists()) {
+        implementation files(ffmpegAudioAar)
+    }
 }
 
 // The web app is shared with webOS and Tizen and lives in ../web. It is copied into the APK's
