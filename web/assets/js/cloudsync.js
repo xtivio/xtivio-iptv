@@ -574,7 +574,7 @@ var CloudSync = (function () {
                  * it on all their TVs. Both are defaulted in Store.getSettings so they
                  * always exist in the payload rather than only appearing once the
                  * Settings screen has been saved. */
-                var DEVICE_LOCAL_SETTINGS = ['perfCrashMarker', 'perfCrashCount', 'perfMode', 'player', 'sync', 'textSize', 'theme', 'screenMargin', 'bufferReserve', 'playerClock', 'liveCatsCollapsed', 'afr', 'keyboardLayout', 'liveTopArea'];
+                var DEVICE_LOCAL_SETTINGS = ['winTextAuto', 'mvShare', 'perfCrashMarker', 'perfCrashCount', 'perfMode', 'player', 'sync', 'textSize', 'theme', 'screenMargin', 'bufferReserve', 'playerClock', 'liveCatsCollapsed', 'afr', 'keyboardLayout', 'liveTopArea'];
                 for (var dls = 0; dls < DEVICE_LOCAL_SETTINGS.length; dls++) {
                     if (syncSettings.hasOwnProperty(DEVICE_LOCAL_SETTINGS[dls])) delete syncSettings[DEVICE_LOCAL_SETTINGS[dls]];
                 }

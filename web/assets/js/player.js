@@ -20,9 +20,14 @@ var Player = (function () {
     var videoEl = null;
     var hls = null;
     var activeEngine = 'native';
+    // Debug builds only: the native shell writes this into the exportable debug log; a no-op everywhere else.
+    function dlog(tag, msg) {
+        try { if (window.AndroidBridge && typeof window.AndroidBridge.debugLog === 'function') window.AndroidBridge.debugLog(tag, String(msg)); } catch (eD) {}
+    }
     var current = null;
     var triedFallback = false;
     var triedExoRescue = false;
+    var exoFailDetail = '';   // ExoPlayer's own error, kept when the WebView was tried afterwards, so the screen can still name it
     // ExoPlayer did not become ready in time on an HLS stream, so the WebView (hls.js) took over. Some
     // broadcast-style streams (I-frame starts, interlaced) sit on "loading" in ExoPlayer or play corrupted,
     // while hls.js plays them. The channel is remembered once the WebView really plays it.
@@ -38,6 +43,7 @@ var Player = (function () {
     var triedHlsRescue = false;
     var hlsFirstPending = '';
     var hlsRescueTimer = null;
+    var progWatch = null, progWatchGen = -1, triedFrozenNative = false;
     /* Start-up deadline. A stream that never reports a first sign of life (a provider that holds the
      * connection open, or answers with something no engine reports back, such as a 407 from a provider that
      * blocks the stream) used to leave the spinner up for as long as the engines kept retrying. play() arms
@@ -58,6 +64,12 @@ var Player = (function () {
     function noteBackgrounded() { if (extHandoff === 1) extHandoff = 2; }
     function consumeExternalReturn() { var r = extHandoff === 2; if (r) extHandoff = 0; return r; }
     var stalkerRefreshed = false;  // a failed Stalker stream already got one fresh link for this play
+    /* The same channel asked to play twice within a moment (a double tap, or the second OK that expands the mini
+     * player) used to resolve and open the stream twice: two links, two provider connections, the first one
+     * cancelled. Providers that allow one connection then refused the second start. The repeat is ignored while the
+     * first start is still fresh and has not failed. */
+    var lastPlayKey = '', lastPlayAt = 0;
+    function playKey(ch) { return [ch.type || '', ch.playlistId || '', ch.stalkerKind || '', ch.stalkerId || ch.id || '', ch.stalkerProgId || '', ch.stalkerEpisode || '', ch.url || ''].join('|'); }
 
     /* The mini player showed a false "Stream unavailable" while exo video
      * actually played fine fullscreen behind it: the mini player's own
@@ -400,6 +412,7 @@ var Player = (function () {
     function showLoading(on) {
         if (!loadingEl) return;
         if (!on) clearStartWd();
+        if (!on) armProgWatch();
         if (!on && activeEngine === 'exo') exoPictureUp = true;
         if (on) loadingEl.classList.remove('hidden');
         else loadingEl.classList.add('hidden');
@@ -438,7 +451,14 @@ var Player = (function () {
             else if (st >= 500) key = 'err_http_5xx';
             return { text: T(key), code: 'E' + st };
         }
+        if (d.indexOf('invalid_http_content_type') >= 0) return { text: T('err_provider_page'), code: 'E-TYPE' };   // the server sent a web page, not a video
+        // ExoPlayer opened the address but the answer was not any video container: almost always the provider's own
+        // error or block page (a dead channel answers an HTML 404 with status 200 after a redirect)
+        if (d.indexOf('none of the available extractors') >= 0 || d.indexOf('unrecognizedinputformat') >= 0) return { text: T('err_provider_page'), code: 'E-PAGE' };
+        if (d.indexOf('io_no_permission') >= 0) return { text: T('err_http_403'), code: 'E-PERM' };
+        if (d.indexOf('audio_track_') >= 0) return { text: T('err_decode_failed'), code: 'E-AUD' };                  // the device's audio output failed
         if (d.indexOf('behind_live_window') >= 0) return { text: T('err_live_window'), code: 'E-LIVE' };
+        if (d.indexOf('frozen first frame') >= 0) return { text: T('err_stalled'), code: 'E-STALL' };                // a picture appeared, then nothing moved
         if (d.indexOf('timeout') >= 0 || d.indexOf('timed out') >= 0) return { text: T('err_timeout'), code: 'E-TIME' };
         if (d.indexOf('code-1') >= 0) return { text: T('err_playback_stopped'), code: 'E-STOP' };
         if (d.indexOf('code-2') >= 0 || d.indexOf('network') >= 0 || d.indexOf('unknownhost') >= 0 ||
@@ -513,8 +533,16 @@ var Player = (function () {
     }
     function friendlyErrorSub(details) {
         var info = playbackErrorInfo(details);
+        var exoTech = '';
+        // ExoPlayer failed first and the WebView was tried as a last resort. The WebView's own answer for a stream
+        // that cannot be opened is always the vague "MediaError 4 SRC_NOT_SUPPORTED" (E-FMT) or an unknown error;
+        // when ExoPlayer named something specific (no connection, timeout, HTTP status, decoder), show that.
+        if (exoFailDetail && !/ERROR_CODE_/.test(String(details || '')) && (info.code === 'E-FMT' || info.code === 'E-UNK')) {
+            var exoInfo = playbackErrorInfo(exoFailDetail);
+            if (exoInfo.code !== 'E-FMT' && exoInfo.code !== 'E-UNK') { info = exoInfo; exoTech = techFromDetails(exoFailDetail); }
+        }
         lastErrCode = info.code;
-        lastErrTech = techFromDetails(details) || errTechPending;
+        lastErrTech = exoTech ? (exoTech + (errTechPending ? '\n' + errTechPending : '')) : (techFromDetails(details) || errTechPending);
         errTechPending = '';
         return info.text;
     }
@@ -565,6 +593,8 @@ var Player = (function () {
     }
 
     function showError(msg, sub) {
+        lastPlayAt = 0;   // a failed start may be retried straight away
+        dlog('showError', msg + ' | ' + (sub || '') + ' | ' + (lastErrCode || '') + ' ' + (lastErrTech || ''));
         if (!errorEl) return;
         errorEl.classList.remove('hidden');
         if (errorSubEl) errorSubEl.textContent = sub || '';
@@ -874,9 +904,51 @@ var Player = (function () {
         armStartWd(current);   // the hls.js attempt gets its own full deadline
         startStream(url, 'hlsjs');
     }
+    /* Frozen first frame (Samsung S95F, firmware 2104): the TV drew one picture, which hides the loading
+     * overlay and ends the start deadline, and then the video never moved. For live channels on the WebView
+     * engines, watch the playback clock after the first picture: if it has not advanced in 8 s, run the same
+     * rescue chain as a failed start (TV player -> hls.js, then the Xtream .ts link, then the error screen).
+     * A pause by the viewer resets the clock, a normal start clears the watch as soon as time moves. */
+    function clearProgWatch() { if (progWatch) { clearInterval(progWatch); progWatch = null; } }
+    function armProgWatch() {
+        if (progWatch && progWatchGen === startWdGen) return;
+        clearProgWatch();
+        if (!videoEl || !current || current.catchup) return;
+        if (activeEngine !== 'native' && activeEngine !== 'hlsjs') return;
+        if (/^(movies?|vod|series)$/.test(String(current.type || '')) || current.parentSeriesId || current.seriesId ||
+            (current.season != null && current.season !== '') || (current.episode != null && current.episode !== '')) return;
+        var cfg = (typeof APP_CONFIG !== 'undefined' && APP_CONFIG) || {};
+        var limit = cfg.FIRST_FRAME_STALL_MS || 8000;
+        var gen = startWdGen, t0 = videoEl.currentTime || 0, since = Date.now();
+        progWatchGen = gen;
+        progWatch = setInterval(function () {
+            if (gen !== startWdGen || !videoEl) { clearProgWatch(); return; }
+            if ((videoEl.currentTime || 0) > t0 + 0.6) { clearProgWatch(); return; }
+            // Paused by the viewer, errored or still empty: not a frozen picture, restart the count.
+            if (videoEl.paused || videoEl.error || videoEl.readyState < 2) { since = Date.now(); return; }
+            if (Date.now() - since < limit) return;
+            clearProgWatch();
+            onFrozenFirstFrame();
+        }, 500);
+    }
+    function onFrozenFirstFrame() {
+        var url = lastStreamUrl || (current && current.url);
+        plog('[player] picture frozen on the first frame (' + activeEngine + ')');
+        dlog('frozen', activeEngine + ' no progress after first frame');
+        if (activeEngine === 'hlsjs' && !triedFrozenNative && url) {
+            triedFrozenNative = true;
+            destroyHls();
+            startStream(url, 'native');
+            return;
+        }
+        handleFatal({ type: 'stall', details: 'frozen first frame' });
+    }
     function armStartWd(channel) {
         clearStartWd();
-        var vodLike = !!(channel && /^(movies?|vod|series)$/.test(String(channel.type || '')));
+        // Movies and series get the longer VOD deadline. An episode started from a series screen can arrive without
+        // type 'series' (it was given the 12 s live deadline), so a series/season/episode marker counts too.
+        var vodLike = !!(channel && (/^(movies?|vod|series)$/.test(String(channel.type || '')) ||
+            channel.parentSeriesId || channel.seriesId || (channel.season != null && channel.season !== '') || (channel.episode != null && channel.episode !== '')));
         var cfg = (typeof APP_CONFIG !== 'undefined' && APP_CONFIG) || {};
         var ms = vodLike ? (cfg.START_DEADLINE_VOD_MS || 25000) : (cfg.START_DEADLINE_LIVE_MS || 12000);
         var gen = ++startWdGen;
@@ -922,6 +994,7 @@ var Player = (function () {
         // A pending hand-over to AVPlay (speed with sound) only belongs to the stream that asked for it.
         if (forceEngine !== 'avplay') { avResumeMs = 0; avPendingSpeed = 0; }
         clearExoStuck();
+        clearProgWatch();
         hideError();
         if (loadingEl) {
             if (exoPictureUp && activeEngine === 'exo' && !forceEngine) loadingEl.classList.add('zap');
@@ -959,6 +1032,7 @@ var Player = (function () {
         }
         clearHlsRescue();
         activeEngine = engine;
+        dlog('engine', engine + ' ' + url);
         currentSpeedIdx = 2; // every new video starts at 1x (the engines reset their own speed)
         lunaGen++;
         if (engine === 'native' && hlsRescuable(url)) {
@@ -1270,6 +1344,13 @@ var Player = (function () {
                             startStream(current.fallbackUrl, 'exo');
                             return;
                         }
+                        // The stream server itself refused the request (HTTP 4xx/5xx). The WebView would ask the same
+                        // server and fail the same way, then show its own vague "MediaError 4 SRC_NOT_SUPPORTED"
+                        // instead of the real answer, so show ExoPlayer's error (E400, E403, E404 ...) now.
+                        if (/ERROR_CODE_IO_BAD_HTTP_STATUS|response code:?\s*[45]\d\d/i.test(String(detail || ''))) {
+                            showError(T('err_could_not_play'), friendlyErrorSub(detail || 'exo-error'));
+                            return;
+                        }
                         if (!triedExoRescue && exoNoWebview) {
                             showError(T('err_could_not_play'), friendlyErrorSub(detail || 'exo-error'));
                             if (exoOfferable) offerExternalPlayer();
@@ -1287,6 +1368,7 @@ var Player = (function () {
                             // goes straight to the error screen instead of bouncing back
                             // to Exo for a pointless second attempt.
                             triedExoRescue = true;
+                            exoFailDetail = String(detail || '');
                             // If the failed URL was the raw .ts fallback, the WebView gets the
                             // original (HLS) address, not the .ts it cannot demux.
                             startStream((current && current.fallbackUrl && url === current.fallbackUrl && current.url) ? current.url : url, true);
@@ -1435,8 +1517,29 @@ var Player = (function () {
         } catch (eUp) {}
     }
 
+    /* Multiview tiles (1.0.15.5): the address a live channel plays from, resolved like play() does but WITHOUT
+     * touching the main player or saving the link on the channel (Stalker links are ephemeral). Promise of a url
+     * string (or null). */
+    function resolveUrl(channel) {
+        try {
+            if (!channel) return Promise.resolve(null);
+            upgradeLegacyXtreamUrl(channel);
+            if (channel.type === 'stalker' && !channel.url) {
+                var spl = null;
+                var pls = Store.getPlaylists ? Store.getPlaylists() : [];
+                for (var pi = 0; pi < pls.length; pi++) { if (pls[pi].id === channel.playlistId) { spl = pls[pi]; break; } }
+                if (!spl) return Promise.resolve(null);
+                return stalkerResolverFor(spl, channel, false).then(function (res) { return (res && res.url) || null; });
+            }
+            return Promise.resolve(channel.url || null);
+        } catch (e) { return Promise.resolve(null); }
+    }
+
     function play(channel) {
         if (!channel) return;
+        var pk = playKey(channel), pnow = Date.now();
+        if (pk === lastPlayKey && pnow - lastPlayAt < 2500 && current && playKey(current) === pk) return;
+        lastPlayKey = pk; lastPlayAt = pnow;
         armStartWd(channel);
         extHandoff = 0;
         upgradeLegacyXtreamUrl(channel);
@@ -1522,9 +1625,11 @@ var Player = (function () {
         current = channel;
         triedFallback = false;
         triedExoRescue = false;
+        exoFailDetail = '';
         triedExoStuck = false;
         webFirstPending = '';
         triedHlsRescue = false;
+        triedFrozenNative = false;
         hlsFirstPending = '';
         exoOfferable = false;
         externalOffered = false;
@@ -1553,6 +1658,7 @@ var Player = (function () {
 
     function stop() {
         clearStartWd();
+        clearProgWatch();
         clearHlsRescue();
         startWdGen++;
         clearExoStuck();
@@ -1804,6 +1910,8 @@ var Player = (function () {
             if (seekBlock) seekBlock.style.display = 'block';
             if (transportDiv) transportDiv.style.display = 'flex';
             if (speedBtn) speedBtn.style.display = 'flex';
+            var mvBtnVod = $('#infoMultiviewBtn');
+            if (mvBtnVod) mvBtnVod.style.display = 'none';
             var miniBtnVod = $('#infoMiniBtn');
             if (miniBtnVod) miniBtnVod.style.display = 'none';
             // Series episode: a button that opens the season/episode picker.
@@ -1892,6 +2000,8 @@ var Player = (function () {
             if (speedBtn) speedBtn.style.display = 'none';
             var miniBtn = $('#infoMiniBtn');
             if (miniBtn) miniBtn.style.display = 'flex';
+            var mvBtnLive = $('#infoMultiviewBtn');
+            if (mvBtnLive) mvBtnLive.style.display = (window.Multiview && Multiview.available() && !(current && current.catchup)) ? 'flex' : 'none';
             var epBtnLive = $('#infoEpisodesBtn');
             if (epBtnLive) epBtnLive.style.display = 'none';
             var infoBtnLive = $('#infoInfoBtn');
@@ -2935,6 +3045,10 @@ var Player = (function () {
 
     return {
         init: init,
+        resolveUrl: resolveUrl,
+        shellUrl: shellUrl,
+        loadMpegtsLib: loadMpegtsLib,
+        isHlsStream: isHlsStream,
         play: play,
         stop: stop,
         errorInfo: playbackErrorInfo,

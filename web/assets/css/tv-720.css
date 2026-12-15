@@ -56,19 +56,29 @@ html[data-vp="720"] .modal-actions .btn.pin-key-word
 
 /* Standalone text (titles, body, labels) not inside a control: scale the
  * font via --txt-scale so it tracks the Text Size setting. */
-html[data-vp="720"] .crash-trail-hint
+html[data-vp="720"] .mv-label,
+html[data-vp="720"] .mv-spk
+{ font-size: calc(16px * var(--txt-scale)); }
+
+html[data-vp="720"] .crash-trail-hint,
+html[data-vp="720"] .mv-state
 { font-size: calc(18px * var(--txt-scale)); }
 
 html[data-vp="720"] .ct-check input[type="checkbox"]:checked::after,
 html[data-vp="720"] .live-epg-ch.has-logo .live-epg-ch-num,
 html[data-vp="720"] .crash-trail-box,
+html[data-vp="720"] .sp-f,
 html[data-vp="720"] .perr-code
 { font-size: calc(20px * var(--txt-scale)); }
 
 html[data-vp="720"] .live-epg-logo-fb,
 html[data-vp="720"] .crash-trail-title,
+html[data-vp="720"] .sp-thead,
 html[data-vp="720"] .cu-note
 { font-size: calc(22px * var(--txt-scale)); }
+
+html[data-vp="720"] .sp-tgroup
+{ font-size: calc(24px * var(--txt-scale)); }
 
 html[data-vp="720"] .btn.danger,
 html[data-vp="720"] .field-label,
@@ -202,6 +212,8 @@ html[data-vp="720"] .setting-ctl .mono,
 html[data-vp="720"] .cat-count,
 html[data-vp="720"] .sp-group,
 html[data-vp="720"] .sp-league,
+html[data-vp="720"] .sp-trow,
+html[data-vp="720"] .sp-tholder,
 html[data-vp="720"] .sp-badge,
 html[data-vp="720"] .sp-tv,
 html[data-vp="720"] .sp-empty,

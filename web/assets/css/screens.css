@@ -1279,7 +1279,13 @@
  * data-has-poster="yes" and this stays hidden; a missing/404 poster leaves "no" and
  * the title fills the tile so the item is identifiable. */
 .vod-card[data-has-poster="yes"] .vod-card-fallback {
-    display: none;
+    /* Invisible while the poster loads; if it has still not arrived after 2.5 s (slow image server, stalled
+     * request) the title fades in so the tile is never a blank square. A loaded poster replaces this element. */
+    opacity: 0;
+    animation: vodFallbackLate 0.3s ease 2.5s forwards;
+}
+@keyframes vodFallbackLate {
+    to { opacity: 1; }
 }
 .vod-card .vod-card-fallback {
     /* Centered by the parent .vod-poster-wrap (flex, fills the tile); this only
@@ -1921,18 +1927,20 @@
     border-color: rgba(124,92,255,0.45);
     background: linear-gradient(90deg, rgba(124,92,255,0.1) 0%, var(--bg-2) 50%);
 }
-/* Active playlist bar: the same short rounded bar as the active side-menu item (.nav-btn.active::before).
- * The "Active" label already carries its own tick, so there is no tick here. */
+/* Active playlist bar: the same accent colour and 3px width as the active side-menu item, but running the full
+ * height of the card. It is a gradient on an overlay that covers the card (over its 1px border) and carries the
+ * card's own corner radius, so the bar follows the rounded corners instead of poking out of them. The overlay is
+ * transparent everywhere else and ignores the pointer. The "Active" label already carries its own tick. */
 .pl-card.active::before {
     content: "";
     position: absolute;
-    left: 0;
-    top: 50%;
-    margin-top: calc(-16px * var(--ui-scale, 1));
-    width: 3px;
-    height: calc(32px * var(--ui-scale, 1));
-    background: var(--accent-2);
-    border-radius: 0 3px 3px 0;
+    top: -1px;
+    right: -1px;
+    bottom: -1px;
+    left: -1px;
+    border-radius: var(--radius-l);
+    pointer-events: none;
+    background: linear-gradient(90deg, var(--accent-2) 0, var(--accent-2) calc(4px * var(--ui-scale, 1)), transparent calc(4px * var(--ui-scale, 1)));
 }
 .pl-card.focused {
     /* Identical focus treatment to .ch-card/.vod-card: accent border + glow
@@ -5274,14 +5282,18 @@ html[data-touch="1"] .coffee-link.bug-report-link {
     min-height: 0;
     overflow-y: auto;
     display: flex;
-    flex-direction: column;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-content: flex-start;
     /* room for the focus ring (box-shadow is clipped by the scroller) */
     padding: calc(5px * var(--ui-scale, 1)) calc(6px * var(--ui-scale, 1));
 }
 .sp-list > * { flex: 0 0 auto; }
-.sp-list > * + * { margin-top: calc(10px * var(--ui-scale, 1)); }
 .sp-group {
+    width: 100%;
+    box-sizing: border-box;
     margin-top: calc(22px * var(--ui-scale, 1));
+    margin-bottom: calc(12px * var(--ui-scale, 1));
     padding-bottom: calc(8px * var(--ui-scale, 1));
     border-bottom: 2px solid var(--border-strong);
     font-size: calc(26px * var(--ui-scale, 1));
@@ -5290,29 +5302,33 @@ html[data-touch="1"] .coffee-link.bug-report-link {
 }
 .sp-list > .sp-group:first-child { margin-top: 0; }
 .sp-row {
-    display: flex;
-    align-items: center;
-    min-height: calc(84px * var(--ui-scale, 1));
-    padding: calc(10px * var(--ui-scale, 1)) calc(24px * var(--ui-scale, 1));
+    box-sizing: border-box;
+    width: calc(33.333% - 14px * var(--ui-scale, 1));
+    margin: 0 calc(7px * var(--ui-scale, 1)) calc(14px * var(--ui-scale, 1)) calc(7px * var(--ui-scale, 1));
+    min-height: calc(190px * var(--ui-scale, 1));
+    padding: calc(14px * var(--ui-scale, 1)) calc(20px * var(--ui-scale, 1));
     border-radius: var(--radius-m);
     background: var(--bg-3);
     border: 1px solid var(--border);
     cursor: pointer;
+    display: flex;
+    flex-direction: column;
 }
 .sp-row.focused {
     background: var(--accent-soft);
     border-color: var(--accent-2);
     box-shadow: 0 0 0 3px var(--accent-2);
 }
+.sp-ctop { display: flex; align-items: center; justify-content: space-between; margin-bottom: calc(8px * var(--ui-scale, 1)); }
 .sp-time {
-    flex: 0 0 auto;
-    width: calc(130px * var(--ui-scale, 1));
     font-size: calc(30px * var(--ui-scale, 1));
     font-weight: 700;
     color: var(--accent-2);
 }
-.sp-main { flex: 1 1 auto; min-width: 0; }
+.sp-cteam { display: flex; align-items: center; justify-content: space-between; min-width: 0; }
 .sp-teams {
+    flex: 1 1 auto;
+    min-width: 0;
     font-size: calc(30px * var(--ui-scale, 1));
     font-weight: 700;
     color: var(--text);
@@ -5320,17 +5336,33 @@ html[data-touch="1"] .coffee-link.bug-report-link {
     overflow: hidden;
     text-overflow: ellipsis;
 }
+.sp-teams.sp-wrap { white-space: normal; }
 .sp-league {
-    margin-top: 2px;
+    margin-top: auto;
+    padding-top: calc(8px * var(--ui-scale, 1));
     font-size: calc(26px * var(--ui-scale, 1));
     color: var(--text-3);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
-.sp-side { flex: 0 0 auto; display: flex; align-items: center; margin-left: calc(20px * var(--ui-scale, 1)); }
-.sp-side > * + * { margin-left: calc(14px * var(--ui-scale, 1)); }
-.sp-score { font-size: calc(30px * var(--ui-scale, 1)); font-weight: 700; color: var(--text); }
+.sp-f { display: inline-block; box-sizing: border-box; width: calc(34px * var(--ui-scale, 1)); height: calc(34px * var(--ui-scale, 1)); line-height: calc(34px * var(--ui-scale, 1)); margin-left: calc(6px * var(--ui-scale, 1)); border-radius: 50%; text-align: center; font-size: calc(20px * var(--ui-scale, 1)); font-weight: 800; color: #fff; }
+.sp-f-w { background: var(--ok); }
+.sp-f-l { background: var(--err); }
+.sp-f-d { background: var(--text-3); }
+.sp-tform { flex: 0 0 calc(230px * var(--ui-scale, 1)); display: flex; justify-content: center; text-align: center; }
+.sp-table-card { width: calc(1300px * var(--ui-scale, 1)); max-width: 94%; }
+.sp-table { max-height: calc(620px * var(--ui-scale, 1)); overflow-y: auto; padding: calc(4px * var(--ui-scale, 1)); }
+.sp-tgroup { margin: calc(12px * var(--ui-scale, 1)) 0 calc(4px * var(--ui-scale, 1)) 0; font-size: calc(24px * var(--ui-scale, 1)); font-weight: 800; color: var(--accent-2); }
+.sp-trow { display: flex; align-items: center; box-sizing: border-box; padding: calc(8px * var(--ui-scale, 1)) calc(14px * var(--ui-scale, 1)); border-radius: var(--radius-s, 8px); font-size: calc(26px * var(--ui-scale, 1)); color: var(--text); }
+.sp-thead { font-size: calc(22px * var(--ui-scale, 1)); color: var(--text-3); font-weight: 700; }
+.sp-trow.focused { background: var(--accent-soft); box-shadow: 0 0 0 3px var(--accent-2); }
+.sp-trow.sp-tmine { font-weight: 800; color: var(--accent-2); }
+.sp-tpos { flex: 0 0 calc(54px * var(--ui-scale, 1)); color: var(--text-3); }
+.sp-tteam { flex: 1 1 auto; min-width: 0; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sp-tval { flex: 0 0 calc(74px * var(--ui-scale, 1)); text-align: right; }
+.sp-tholder { min-height: calc(120px * var(--ui-scale, 1)); font-size: calc(26px * var(--ui-scale, 1)); color: var(--text-2); }
+.sp-score { flex: 0 0 auto; margin-left: calc(14px * var(--ui-scale, 1)); font-size: calc(30px * var(--ui-scale, 1)); font-weight: 700; color: var(--text); }
 .sp-badge {
     padding: 2px calc(12px * var(--ui-scale, 1));
     border-radius: 6px;
@@ -5341,7 +5373,8 @@ html[data-touch="1"] .coffee-link.bug-report-link {
 }
 .sp-badge.sp-live { background: var(--err); color: #fff; }
 .sp-badge.sp-pp { background: var(--warn); color: #1a1205; }
-.sp-tv { font-size: calc(26px * var(--ui-scale, 1)); font-weight: 700; color: var(--ok); white-space: nowrap; }
+.sp-tv { min-height: calc(32px * var(--ui-scale, 1)); font-size: calc(26px * var(--ui-scale, 1)); font-weight: 700; color: var(--ok); white-space: nowrap; }
+@media (max-width: 1100px) { .sp-row { width: calc(50% - 14px * var(--ui-scale, 1)); } }
 .sp-empty { padding: calc(40px * var(--ui-scale, 1)) 0; font-size: calc(26px * var(--ui-scale, 1)); color: var(--text-3); }
 .modal-card.sp-filter-card { width: calc(1180px * var(--ui-scale, 1)); max-width: 94vw; overflow-x: hidden; }
 .sp-filter { width: 100%; }
@@ -5569,3 +5602,37 @@ html[data-touch="1"] .coffee-link.bug-report-link {
     html[data-touch="1"] .onboard-col.right.has-lite-note { padding-bottom: calc(190px * var(--ui-scale, 1)); }
     html[data-touch="1"] .onboard-disclaimer { bottom: 14px; margin-top: 8px; line-height: 1.35; }
 }
+
+/* ---------- Multiview (1.0.15.5) ---------- */
+#multiview { background: #000; }
+.mv-stage { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; flex-direction: column; background: #000; }
+.mv-area { position: relative; flex: 1 1 auto; min-height: 0; }
+.mv-bar { flex: 0 0 auto; display: flex; justify-content: center; padding: 10px; background: rgba(10,12,18,0.95); }
+.mv-bar .btn { margin: 0 6px; }
+.mv-tile { position: absolute; box-sizing: border-box; border: 3px solid #000; background: #0b0d13; overflow: hidden; outline: none; }
+.mv-tile.mv-audio { border-color: var(--accent); }
+.mv-tile:focus { box-shadow: inset 0 0 0 7px rgba(255,255,255,0.95); }
+.mv-video { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+.mv-label { position: absolute; left: 8px; top: 6px; max-width: 80%; padding: 2px 8px; border-radius: 6px; background: rgba(0,0,0,0.55); color: #fff; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mv-label:empty { display: none; }
+.mv-state { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 8px; color: var(--text-2); font-size: 18px; pointer-events: none; }
+.mv-state-ok { display: none; }
+.mv-state-error { color: var(--err); }
+.mv-spk { display: none; position: absolute; right: 8px; top: 6px; padding: 2px 8px; border-radius: 6px; background: var(--accent); color: #fff; font-size: 16px; }
+.mv-tile.mv-audio .mv-spk { display: block; }
+
+
+/* Multiview with native tile players (Android): the video surfaces sit behind the page, so the page
+ * must be see-through where the tiles are. The black backdrop is a native view under the surfaces. */
+html[data-mv-native],
+html[data-mv-native] body,
+html[data-mv-native] #app,
+html[data-mv-native] #multiview,
+html[data-mv-native] .mv-stage,
+html[data-mv-native] .mv-area,
+html[data-mv-native] .mv-tile { background: transparent; }
+html[data-mv-native] .mv-video { display: none; }
+/* The screen that was open before Multiview (live player, lists) stays in the page; with see-through tiles
+ * it would show its last picture through the empty tile areas. Hide everything except Multiview. */
+html[data-mv-native] video { visibility: hidden; }
+html[data-mv-native] .screen:not(#multiview) { visibility: hidden; }

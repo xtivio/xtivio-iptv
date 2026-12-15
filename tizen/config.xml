@@ -2,7 +2,7 @@
 <widget xmlns="http://www.w3.org/ns/widgets"
         xmlns:tizen="http://tizen.org/ns/widgets"
         id="http://xtivio.iptv/XtivioIPTV"
-        version="1.0.14"
+        version="1.0.15"
         viewmodes="maximized">
 
     <name>Xtivio</name>
@@ -46,6 +46,18 @@
     <tizen:privilege name="http://tizen.org/privilege/internet"/>
     <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>
     <tizen:privilege name="http://tizen.org/privilege/application.launch"/>
+
+    <!-- Portal helper service (tizen-service/service.js): makes the Stalker / MAG portal requests with the headers a web
+         page cannot send (Cookie, User-Agent). It listens on 127.0.0.1 only and the page launches it on start. If it is
+         missing or does not answer, Stalker goes through the pairing server as before. Its id must be <package>.<name>
+         (package XtivioIPTV, so XtivioIPTV.PortalService, which portal-net.js launches). The service file is copied to
+         service/service.js in the app folder by the build script. -->
+    <tizen:service id="XtivioIPTV.PortalService" auto-restart="false" on-boot="false">
+        <tizen:content src="service/service.js"/>
+        <tizen:name>Xtivio portal helper</tizen:name>
+        <tizen:icon src="icon.png"/>
+        <tizen:description>Makes IPTV portal requests for the Xtivio app on this TV.</tizen:description>
+    </tizen:service>
 
     <access origin="*" subdomains="true"/>
     <tizen:allow-navigation>*</tizen:allow-navigation>

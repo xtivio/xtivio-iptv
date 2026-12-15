@@ -1625,7 +1625,14 @@
             vkInsertAtCursor(' ');
             fireInput(vkTarget); updateVkPreview(); return;
         }
-        if (ch === 'DONE') { closeVKeyboard(); return; }
+        if (ch === 'DONE') {
+            // A search field may still hold an earlier term and receive no typing before Done (nothing fires the
+            // field's input handler then), so Done re-runs the search with whatever the field holds now.
+            var doneTarget = vkTarget;
+            closeVKeyboard();
+            if (doneTarget && /search/i.test(String(doneTarget.id || ''))) fireInput(doneTarget);
+            return;
+        }
         if (ch === 'PASTE') { vkPaste(); return; }
         if (ch === 'COPY') { vkCopy(); return; }
         if (ch === 'NEXT' || ch === 'PREV') {
@@ -2051,17 +2058,45 @@
         }
         return false;
     }
-    /* Settings > Keyboard Layout: the choices (Auto first) and the current one's name. */
+    /* Settings > Keyboard Layout: the choices (Auto first) and the current one's name.
+     * The Latin layouts differ only in their accents page, so the picker offers ONE entry per key
+     * arrangement (QWERTY, AZERTY, QWERTZ) plus one per other script. A chosen arrangement keeps the
+     * accents of the app language when that language uses it (Spanish app + QWERTY = n with tilde),
+     * otherwise a general set (English / French / German). Saved ids stay the same layout ids as before. */
+    function vkFamilyOf(id) {
+        if (!id || id === 'auto' || !VK_LAYOUTS[id]) return 'auto';
+        var r = VK_LAYOUTS[id].rows;
+        if (r === VK_QWERTY) return 'qwerty';
+        if (r === VK_AZERTY) return 'azerty';
+        if (r === VK_QWERTZ) return 'qwertz';
+        return id;
+    }
+    var VK_FAMILY_BASE = { qwerty: 'en', azerty: 'fr', qwertz: 'de' };
+    var VK_FAMILY_NAME = { qwerty: 'QWERTY', azerty: 'AZERTY', qwertz: 'QWERTZ' };
+    function vkIdForFamily(fam) {
+        var lg = 'en';
+        try { lg = (window.I18n && I18n.getLanguage && I18n.getLanguage()) || 'en'; } catch (e) {}
+        var own = (lg === 'pt-BR') ? 'pt' : lg;
+        if (VK_LAYOUTS[own] && vkFamilyOf(own) === fam) return own;
+        return VK_FAMILY_BASE[fam] || fam;
+    }
     function vkLayoutChoices() {
-        var out = [{ id: 'auto', name: T('ui_auto_recommended') }];
-        for (var i = 0; i < VK_LAYOUT_ORDER.length; i++) out.push({ id: VK_LAYOUT_ORDER[i], name: VK_LAYOUTS[VK_LAYOUT_ORDER[i]].name });
+        var out = [{ id: 'auto', family: 'auto', name: T('ui_auto_recommended') }];
+        var fams = ['qwerty', 'azerty', 'qwertz'], i;
+        for (i = 0; i < fams.length; i++) out.push({ id: vkIdForFamily(fams[i]), family: fams[i], name: VK_FAMILY_NAME[fams[i]] });
+        for (i = 0; i < VK_LAYOUT_ORDER.length; i++) {
+            var lid = VK_LAYOUT_ORDER[i], fam = vkFamilyOf(lid);
+            if (VK_FAMILY_NAME[fam]) continue;                       // Latin layouts are covered above
+            out.push({ id: lid, family: fam, name: VK_LAYOUTS[lid].name });
+        }
         return out;
     }
     function vkLayoutLabel() {
         var id = 'auto';
         try { id = String((Store.getSettings() || {}).keyboardLayout || 'auto'); } catch (e) {}
-        if (id === 'auto' || !VK_LAYOUTS[id]) return T('ui_auto_recommended') + ' - ' + VK_LAYOUTS[vkMainId()].name;
-        return VK_LAYOUTS[id].name;
+        if (id === 'auto' || !VK_LAYOUTS[id]) return T('ui_auto_recommended') + ' - ' + (VK_FAMILY_NAME[vkFamilyOf(vkMainId())] || VK_LAYOUTS[vkMainId()].name);
+        var f = vkFamilyOf(id);
+        return VK_FAMILY_NAME[f] || VK_LAYOUTS[id].name;
     }
 
     UI.openListPicker = openListPicker;
@@ -2076,6 +2111,7 @@
     UI.vkPhysicalKey = vkPhysicalKey;
     UI.vkLayoutChoices = vkLayoutChoices;
     UI.vkLayoutLabel = vkLayoutLabel;
+    UI.vkFamilyOf = vkFamilyOf;
     UI.openVKeyboard = openVKeyboard;
     UI.closeVKeyboard = closeVKeyboard;
     UI.dismissVKeyboard = dismissVKeyboard;

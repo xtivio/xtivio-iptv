@@ -1,0 +1,61 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <!-- .NET 10 is the long-term-support release (8 left support in Nov 2026). Override with -p:TargetFramework=net8.0-windows only if the build machine has nothing newer. -->
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Lets a Linux or macOS machine compile this project (the build VPS). It still only RUNS on Windows. -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <AssemblyName>Xtivio</AssemblyName>
+    <RootNamespace>Xtivio.Windows</RootNamespace>
+    <Product>Xtivio IPTV</Product>
+    <Company>Xtivio</Company>
+    <!-- build-win.sh passes the real number from config.js (APP_VERSION plus .0). -->
+    <Version>1.0.14.0</Version>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationVisualStyles>true</ApplicationVisualStyles>
+    <ApplicationUseCompatibleTextRendering>false</ApplicationUseCompatibleTextRendering>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- The WebView2 package also ships a WPF part we do not use; its WindowsBase version note is harmless. -->
+    <NoWarn>$(NoWarn);MSB3277</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Floating on purpose for the first build. After the first restore, pin the version that was picked. -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.*" />
+  </ItemGroup>
+
+  <!-- The shared web code is used straight from the repository web folder, so there is one copy only. -->
+  <ItemGroup>
+    <Content Include="..\web\**\*.*" Link="web\%(RecursiveDir)%(Filename)%(Extension)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+  </ItemGroup>
+
+  <!-- mpegts.js (Apache-2.0) plays raw MPEG-TS live streams, which Chromium cannot. Only the Windows shell carries it. -->
+  <ItemGroup>
+    <Content Include="vendor\mpegts.js" Link="web\assets\js\mpegts.js">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <Content Include="vendor\mpegts.LICENSE.txt" Link="web\assets\js\mpegts.LICENSE.txt">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+  </ItemGroup>
+
+  <!-- A plain readme next to the program, for someone who has no installer to uninstall. -->
+  <ItemGroup>
+    <Content Include="README-Windows.txt" Link="README-Windows.txt">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+  </ItemGroup>
+
+</Project>

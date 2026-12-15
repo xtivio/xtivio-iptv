@@ -885,6 +885,16 @@ var App = (function () {
         } catch (eVp) {}
         try {
             var bootSt = Store.getSettings ? Store.getSettings() : {};
+            /* Windows shell, first run of this build: the layout is the TV layout, whose text is sized for a couch.
+             * On a laptop at 125 percent or more display scaling it reads about a quarter larger than Windows' own text, so
+             * start at Extra Small (-20%) there. Done once (winTextAuto); the Text Size setting still decides afterwards. */
+            try {
+                if (window.XtivioWindows && Store.setSettings && !bootSt.winTextAuto) {
+                    bootSt.winTextAuto = true;
+                    if ((window.devicePixelRatio || 1) >= 1.25) bootSt.textSize = 'xsmall';
+                    Store.setSettings(bootSt);
+                }
+            } catch (eWinTs) {}
             applyTextSize(bootSt.textSize || 'normal');
             applyLiveTopArea(bootSt.liveTopArea);
             /* Apply the saved language for the same reason: strings must be right
@@ -1147,6 +1157,7 @@ var App = (function () {
             selected: activeIdx,
             locked: lockedArr,
             filterable: true,
+            wrapRows: true,    // long names wrap onto a second line instead of being cut at the edge
             onSelect: function (idx) {
                 if (UI.selectVodCardCategory) UI.selectVodCardCategory(section, idx);
                 updateCardCatName(section);
@@ -1183,6 +1194,21 @@ var App = (function () {
             var fld = document.getElementById('liveSearchField');
             if (fld && UI.openVKeyboard) UI.openVKeyboard(fld, liveSearchBtn);
         });
+        // Multiview entries: the card-view bar button, the sidebar item and the live player overlay.
+        var mvIds = ['liveCardMultiview', 'infoMultiviewBtn', 'navMultiview'];
+        var mvOn = !!(window.Multiview && Multiview.available());
+        for (var mvi = 0; mvi < mvIds.length; mvi++) {
+            var liveMv = document.getElementById(mvIds[mvi]);
+            if (!liveMv) continue;
+            if (mvOn && mvIds[mvi] !== 'infoMultiviewBtn') liveMv.style.display = '';
+            if (mvIds[mvi] === 'navMultiview') continue;       // the sidebar click is handled in wireNav
+            liveMv.addEventListener('click', (function (id) { return function () {
+                if (!window.Multiview) return;
+                var curCh = null;
+                if (id === 'infoMultiviewBtn') { try { curCh = Player.currentChannel(); Player.hideOverlay(); } catch (eMv) {} }
+                Multiview.open(curCh);
+            }; })(mvIds[mvi]));
+        }
         var liveMCats = document.getElementById('liveCardManageCats');
         if (liveMCats) liveMCats.addEventListener('click', function () { Parental.openCategoryManager('livetv'); });
         var liveMContent = document.getElementById('liveCardManageContent');
@@ -1214,6 +1240,7 @@ var App = (function () {
             selected: activeIdx,
             locked: lockedArr,
             filterable: true,
+            wrapRows: true,    // long names wrap onto a second line instead of being cut at the edge
             onSelect: function (idx) {
                 if (UI.selectLiveCardCategory) UI.selectLiveCardCategory(idx);
                 updateLiveCardCatName();
@@ -3435,6 +3462,7 @@ var App = (function () {
                         showExitDialog();
                         return;
                     }
+                    if (btn.id === 'navMultiview') { if (window.Multiview) Multiview.open(null); return; }
                     var section = btn.getAttribute('data-section');
                     if ((section === 'settings' || section === 'playlists' || section === 'parental') && window.Access && !Access.canProtected()) {
                         Access.requirePinStrict(section === 'settings' ? 'Unlock Settings' : (section === 'playlists' ? 'Unlock Playlists' : 'Unlock Parental Controls'), function (ok) {
@@ -4341,6 +4369,13 @@ var App = (function () {
             Store.setSettings(stM);
             applyScreenMargin(marginSel.value);
         });
+        /* Multiview: share one provider connection (experimental, Android only; the row is hidden elsewhere). Device-local. */
+        var mvShareSel = $('#setMvShare');
+        if (mvShareSel) mvShareSel.addEventListener('change', function () {
+            var stS = Store.getSettings();
+            stS.mvShare = (mvShareSel.value === 'on');
+            Store.setSettings(stS);
+        });
         /* Playback Buffer (Android / ExoPlayer only; the row is hidden elsewhere). Device-local.
          * Applied from the next stream that starts. */
         var clockSel = $('#setPlayerClock');
@@ -4458,7 +4493,8 @@ var App = (function () {
             kbBtn.textContent = UI.vkLayoutLabel();
             kbBtn.addEventListener('click', function () {
                 var ch = UI.vkLayoutChoices(), cur = (Store.getSettings().keyboardLayout) || 'auto', items = [], at = 0;
-                for (var q = 0; q < ch.length; q++) { items.push(ch[q].name); if (ch[q].id === cur) at = q; }
+                var curFam = UI.vkFamilyOf ? UI.vkFamilyOf(cur) : cur;
+                for (var q = 0; q < ch.length; q++) { items.push(ch[q].name); if (ch[q].family === curFam) at = q; }
                 UI.openListPicker({
                     title: T('ui_keyboard_layout'),
                     items: items,
@@ -4617,6 +4653,10 @@ var App = (function () {
         if (themeSelP) themeSelP.value = st.theme || 'dark';
         var marginSelP = $('#setScreenMargin');
         if (marginSelP) marginSelP.value = st.screenMargin || 'off';
+        var mvShareP = $('#setMvShare');
+        if (mvShareP) mvShareP.value = st.mvShare ? 'on' : 'off';
+        var mvShareRow = document.getElementById('rowMvShare');
+        if (mvShareRow) mvShareRow.style.display = ((window.AndroidBridge && typeof window.AndroidBridge.mvShare === 'function') || (window.XtivioWindows && window.ConnShare)) ? '' : 'none';
         var marginRowP = document.getElementById('rowScreenMargin');
         if (marginRowP) {
             var isAndroidM = (typeof Player !== 'undefined' && Player.isAndroidWebView && Player.isAndroidWebView());
@@ -4656,6 +4696,33 @@ var App = (function () {
             var dbg = (typeof window !== 'undefined' && window.APP_DEBUG) ||
                       (typeof APP_CONFIG !== 'undefined' && APP_CONFIG && APP_CONFIG.DEBUG);
             playerRow.style.display = dbg ? '' : 'none';
+        }
+        // Export debug log: only in an Android DEBUG build (BuildConfig.DEBUG), whatever config.js says.
+        var dlRow = document.getElementById('rowDebugLog');
+        if (dlRow) {
+            var dlBr = (typeof window !== 'undefined') ? window.AndroidBridge : null;
+            var dlOn = false;
+            try { dlOn = !!(dlBr && typeof dlBr.isDebugBuild === 'function' && dlBr.isDebugBuild() && typeof dlBr.debugLogText === 'function'); } catch (eDl) { dlOn = false; }
+            dlRow.style.display = dlOn ? '' : 'none';
+            var dlBtn = document.getElementById('btnExportDebugLog');
+            if (dlBtn && dlOn && !dlBtn._wired) {
+                dlBtn._wired = true;
+                dlBtn.addEventListener('click', function () {
+                    var cfg = (typeof APP_CONFIG !== 'undefined' && APP_CONFIG) || {};
+                    var info = 'web ' + (cfg.APP_VERSION || '?') + ' token ' + (cfg.INSTALL_TOKEN || '?') + ' config DEBUG=' + (!!cfg.DEBUG) +
+                        '\nUA ' + navigator.userAgent + '\nlanguage ' + (navigator.language || '?');
+                    var txt = '';
+                    try { txt = window.AndroidBridge.debugLogText(info); } catch (eT) { txt = ''; }
+                    if (!txt) { UI.toast(T('ui_debug_log_failed'), 'err'); return; }
+                    var d = new Date();
+                    var z = function (n) { return (n < 10 ? '0' : '') + n; };
+                    var nm = 'xtivio-debug-log-' + d.getFullYear() + z(d.getMonth() + 1) + z(d.getDate()) + '-' + z(d.getHours()) + z(d.getMinutes()) + '.txt';
+                    XtivioBackup.savePicker(nm, txt).then(function (r) {
+                        if (r && r.ok) UI.toast(T('ui_debug_log_saved'), 'ok');
+                        else if (!r || r.code !== 'cancelled') UI.toast(T('ui_debug_log_failed'), 'err');
+                    });
+                });
+            }
         }
         var langSel = $('#setLanguage');
         if (langSel) {
@@ -9120,6 +9187,8 @@ var App = (function () {
             return;
         }
         var screen = activeScreenId();
+        if (window.Multiview && Multiview.isPicking && Multiview.isPicking() && screen === 'home') { Multiview.cancelPick(); return; }
+        if (screen === 'multiview') { if (window.Multiview) Multiview.close(); return; }
         // Info panel (entered by OK-pinning a card): Back returns to the pinned card,
         // mirroring left. Only when focus is in the panel and a pin is set.
         var backCur = Focus.current();

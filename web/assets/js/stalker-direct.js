@@ -569,6 +569,10 @@ var StalkerDirect = (function () {
         return url;
     }
 
+    // Debug builds only: one line into the exportable debug log (the native side redacts it); a no-op elsewhere.
+    function dlog(tag, msg) {
+        try { if (window.AndroidBridge && typeof window.AndroidBridge.debugLog === 'function') window.AndroidBridge.debugLog(tag, String(msg)); } catch (eD) {}
+    }
     function linkFromJs(js, failMsg) {
         var list = Array.isArray(js) ? js : [js];
         var url = '', err = '';
@@ -580,8 +584,9 @@ var StalkerDirect = (function () {
             var u = extractStreamUrl(it.cmd || it.url || '');
             if (u) url = u;
         }
-        if (url) return url;
+        if (url) { dlog('stalker-link', url); return url; }
         if (err) {
+            dlog('stalker-link', 'portal error: ' + err);
             var known = LINK_ERRORS[err.toLowerCase()];
             if (known) throw E(known[1], known[0]);
             throw E('Portal error: ' + err.replace(/[^\w .:-]/g, '').slice(0, 60), 'link');
@@ -960,6 +965,7 @@ var StalkerDirect = (function () {
     }
 
     function createVodLink(pl, sess, cmd, episodeNum) {
+        dlog('stalker-create', 'create_link vod cmdLen=' + String(cmd || '').length + ' series=' + (episodeNum || ''));
         return call(pl, sess, 'type=vod&action=create_link&cmd=' + encodeURIComponent(cmd) +
             (episodeNum ? '&series=' + encodeURIComponent(episodeNum) : '')).then(function (js) {
             return linkFromJs(js, 'Portal did not return a VOD link');
@@ -1206,6 +1212,7 @@ var StalkerDirect = (function () {
             });
         }
         return withSession(pl, function (sess) {
+            dlog('stalker-create', 'create_link season cmdLen=' + String(cmd || '').length + ' series=' + ep);
             return call(pl, sess, 'type=vod&action=create_link&cmd=' + encodeURIComponent(cmd) + '&series=' + encodeURIComponent(ep)).then(function (js) {
                 return { url: linkFromJs(js, 'Portal did not return an episode link'), via: 'create_link_series' };
             });

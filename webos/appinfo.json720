@@ -1,6 +1,6 @@
 {
     "id": "com.xtivio.iptv",
-    "version": "1.0.14",
+    "version": "1.0.15",
     "vendor": "Xtivio",
     "type": "web",
     "main": "index.html",

@@ -44,6 +44,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var root: FrameLayout
     private lateinit var webView: WebView
     private lateinit var exo: ExoController
+    private var multi: ExoMulti? = null
     // Tracks the WebView's live zoom scale — there's no public getScale() to
     // read it on demand, so it has to be captured as it changes via
     // WebViewClient.onScaleChanged below. Read by AndroidBridge to reset
@@ -265,7 +266,7 @@ class MainActivity : ComponentActivity() {
 
         // Present a Chrome-on-Android UA so isAndroidWebView() matches (the
         // AndroidBridge object is the primary signal; UA is belt-and-braces).
-        s.userAgentString = (s.userAgentString ?: "") + " XtivioTV/1.0.14"
+        s.userAgentString = (s.userAgentString ?: "") + " XtivioTV/1.0.15"
 
         wv.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         wv.isFocusable = true
@@ -273,6 +274,12 @@ class MainActivity : ComponentActivity() {
 
         val bridge = AndroidBridge(this, exo, { wv }, { currentWebViewScale })
         androidBridge = bridge
+        // Native Multiview tiles (one small ExoPlayer each). State goes back to the page as XtivioMv.onState.
+        multi = ExoMulti(this, { root }, { webView }) { id, st, msg ->
+            val js = "window.XtivioMv&&XtivioMv.onState($id," + org.json.JSONObject.quote(st) + "," + org.json.JSONObject.quote(msg) + ");"
+            webView.post { webView.evaluateJavascript(js, null) }
+        }
+        bridge.multi = multi
         wv.addJavascriptInterface(bridge, "AndroidBridge")
 
         wv.webViewClient = object : WebViewClient() {
@@ -491,6 +498,7 @@ class MainActivity : ComponentActivity() {
         if (!isPip()) {
             webView.onPause()
             exo.pause()
+            try { multi?.pauseAll() } catch (_: Exception) {}
         }
     }
 
@@ -562,6 +570,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         webView.onResume()
+        try { multi?.resumeAll() } catch (_: Exception) {}
         refreshPipParams()
         try {
             webView.evaluateJavascript(
@@ -572,6 +581,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         try { exo.release() } catch (_: Exception) {}
+        try { multi?.release() } catch (_: Exception) {}
         try {
             (webView.parent as? ViewGroup)?.removeView(webView)
             webView.destroy()

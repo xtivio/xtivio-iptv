@@ -192,6 +192,19 @@ class AndroidBridge(
     @JavascriptInterface
     fun buildId(): String = BuildConfig.XTIVIO_BUILD_ID
 
+    /** True in a debug build (BuildConfig.DEBUG), whatever config.js says: Settings then offers
+     *  "Export debug log". Always false in a release build. */
+    @JavascriptInterface
+    fun isDebugBuild(): Boolean = BuildConfig.DEBUG
+
+    /** One line from the web layer into the debug log (ignored in a release build). */
+    @JavascriptInterface
+    fun debugLog(tag: String, msg: String) { DebugLog.add("web-" + tag, msg) }
+
+    /** The redacted export text (a short notice in a release build). webInfo is a few lines from the page. */
+    @JavascriptInterface
+    fun debugLogText(webInfo: String): String = DebugLog.dump(activity, webInfo)
+
     /** True when the device's system theme is dark. The WebView's own
      *  prefers-color-scheme does not reliably follow it, so the web layer's
      *  "Follow System" theme asks here instead. Read from the activity's current
@@ -227,6 +240,62 @@ class AndroidBridge(
     @JavascriptInterface
     fun exoSetFrameRateMatching(mode: Int) {
         activity.runOnUiThread { exo.setFrameRateMatching(mode) }
+    }
+
+    // ---- Multiview (assets/js/multiview.js): one small native player per tile. UNCOMPILED: device test needed. ----
+    /** Set by MainActivity after construction. Null means this build has no native Multiview. */
+    var multi: MultiHandle? = null
+
+    @JavascriptInterface
+    fun mvMaxTiles(): Int = try { multi?.maxTiles() ?: 0 } catch (e: Exception) { 0 }
+
+    @JavascriptInterface
+    fun mvPlay(id: Int, url: String) {
+        activity.runOnUiThread { try { multi?.play(id, url) } catch (e: Exception) { DebugLog.add("mv-play", e.toString()) } }
+    }
+
+    /** Experimental: share one provider connection between the live .ts tiles (see ConnectionBroker). */
+    @JavascriptInterface
+    fun mvShare(on: Boolean) {
+        activity.runOnUiThread { try { multi?.setShare(on) } catch (_: Exception) {} }
+    }
+
+    @JavascriptInterface
+    fun mvPause(id: Int, paused: Boolean) {
+        activity.runOnUiThread { try { multi?.pause(id, paused) } catch (_: Exception) {} }
+    }
+
+    @JavascriptInterface
+    fun mvStop(id: Int) {
+        activity.runOnUiThread { try { multi?.stop(id) } catch (_: Exception) {} }
+    }
+
+    @JavascriptInterface
+    fun mvStopAll() {
+        activity.runOnUiThread { try { multi?.stopAll() } catch (_: Exception) {} }
+    }
+
+    @JavascriptInterface
+    fun mvVolume(id: Int, volume: Double) {
+        activity.runOnUiThread { try { multi?.setVolume(id, volume.toFloat()) } catch (_: Exception) {} }
+    }
+
+    /** Tile rectangle in CSS px of the 1920 canvas, converted to device px exactly like exoSetBounds. */
+    @JavascriptInterface
+    fun mvBounds(id: Int, leftPx: Int, topPx: Int, widthPx: Int, heightPx: Int) {
+        activity.runOnUiThread {
+            try {
+                val panelW = activity.resources.displayMetrics.widthPixels.toDouble()
+                val scale = if (panelW > 0) panelW / 1920.0 else 1.0
+                multi?.setBounds(
+                    id,
+                    Math.round(leftPx * scale).toInt(),
+                    Math.round(topPx * scale).toInt(),
+                    Math.round(widthPx * scale).toInt(),
+                    Math.round(heightPx * scale).toInt()
+                )
+            } catch (_: Exception) {}
+        }
     }
 
     @JavascriptInterface
@@ -535,4 +604,16 @@ interface ExoControllerHandle {
     fun setAudioTrack(index: Int)
     fun setBufferReserve(seconds: Int)
     fun setFrameRateMatching(mode: Int)
+}
+
+/** What the bridge needs from the native Multiview tiles (plain interface, so the bridge does not touch the @UnstableApi class). */
+interface MultiHandle {
+    fun maxTiles(): Int
+    fun play(id: Int, url: String)
+    fun setBounds(id: Int, x: Int, y: Int, w: Int, h: Int)
+    fun setVolume(id: Int, volume: Float)
+    fun pause(id: Int, paused: Boolean)
+    fun setShare(on: Boolean)
+    fun stop(id: Int)
+    fun stopAll()
 }

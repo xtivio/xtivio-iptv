@@ -60,6 +60,7 @@ var Sports = (function () {
         if (!(p.sports instanceof Array)) p.sports = [];
         if (!(p.teams instanceof Array)) p.teams = [];
         if (!(p.leagues instanceof Array)) p.leagues = [];     // 'sport|League name', applies per sport
+        if (p.scores !== 'none' && p.scores !== 'live' && p.scores !== 'final') p.scores = 'all';   // which scores to show (spoiler control)
         if (p.mode !== 'all' && p.mode !== 'mine') p.mode = (p.sports.length || p.teams.length || p.leagues.length) ? 'mine' : 'all';
         return p;
     }
@@ -574,12 +575,31 @@ var Sports = (function () {
         var s = document.querySelector('.content-section.active');
         return !!(s && s.getAttribute('data-section-content') === 'sports');
     }
+    var SCORE_MODES = ['all', 'none', 'live', 'final'];
+    function scoreLabel(m) {
+        if (m === 'none') return T2('sp_scores_none', 'Hidden');
+        if (m === 'live') return T2('sp_scores_live', 'Live only');
+        if (m === 'final') return T2('sp_scores_final', 'Finished only');
+        return T2('sp_scores_all', 'All');
+    }
+    function openScores() {
+        var items = [], sel = 0, i;
+        for (i = 0; i < SCORE_MODES.length; i++) { items.push(scoreLabel(SCORE_MODES[i])); if (SCORE_MODES[i] === state.prefs.scores) sel = i; }
+        UI.openListPicker({
+            title: T2('sp_scores', 'Scores'), items: items, selected: sel,
+            onSelect: function (idx) { state.prefs.scores = SCORE_MODES[idx] || 'all'; savePrefs(); render(); }
+        });
+    }
     function renderHeader() {
         var mode = $id('spMode'), filter = $id('spFilter');
         if (mode) {
             mode.textContent = state.prefs.mode === 'mine' ? T2('sp_mode_mine', 'My filter') : T2('sp_mode_all', 'All events');
             mode.style.display = hasFilter() ? '' : 'none';
         }
+        var sc = $id('spScores');
+        if (sc) sc.textContent = T2('sp_scores', 'Scores') + ': ' + scoreLabel(state.prefs.scores);
+        var sts = $id('spStats');
+        if (sts) { sts.textContent = T2('sp_stats', 'Stats'); sts.style.display = tableLeagues().length ? '' : 'none'; }
         if (filter) {
             var n = state.prefs.sports.length + state.prefs.teams.length + state.prefs.leagues.length;
             filter.textContent = T2('sp_filter', 'Filter') + (n ? ' (' + n + ')' : '');
@@ -629,35 +649,46 @@ var Sports = (function () {
         if (ev.status === 'postponed') return mk('span', 'sp-badge sp-pp', T2('sp_postponed', 'Postponed'));
         return null;
     }
+    function scoreShown(ev) {
+        var m = state.prefs.scores;
+        if (m === 'none') return false;
+        if (m === 'live') return ev.status === 'live';
+        if (m === 'final') return ev.status === 'final';
+        return true;
+    }
     function buildRow(ev, idx) {
-        var row = mk('div', 'sp-row focusable');
+        var row = mk('div', 'sp-row sp-card focusable');
         row.setAttribute('tabindex', '-1');
         row.setAttribute('data-focus-key', 'sp-ev-' + idx);
         row.setAttribute('data-sp-id', ev.id);
         var t0 = Date.parse(ev.start);
         var carried = !!(ev.end && Date.parse(ev.end) > t0 && t0 < dayStart(state.day).getTime());   // started on an earlier day
         var t = (ev.allDay || carried) ? T2('sp_all_day', 'All day') : fmtTime(t0);
-        row.appendChild(mk('div', 'sp-time', t));
-        var main = mk('div', 'sp-main');
-        var teams = (ev.home && ev.away) ? ev.home + '  v  ' + ev.away : ev.title;
-        main.appendChild(mk('div', 'sp-teams', teams));
-        var sub = ev.league || sportLabel(ev.sport);
-        if (ev.home && ev.away && ev.title && ev.title.indexOf(ev.home) < 0) sub = ev.title + ' · ' + sub;
-        main.appendChild(mk('div', 'sp-league', sub));
-        row.appendChild(main);
-        var side = mk('div', 'sp-side');
-        if (ev.status !== 'scheduled' && (ev.hst || ev.ast)) {
-            // cricket: scores are text such as "88/3", not a single number
-            side.appendChild(mk('span', 'sp-score', (ev.hst || '-') + ' v ' + (ev.ast || '-')));
-        } else if (ev.hs !== null && ev.hs !== undefined && ev.as !== null && ev.as !== undefined && ev.status !== 'scheduled') {
-            side.appendChild(mk('span', 'sp-score', ev.hs + ' - ' + ev.as));
-        }
+        var top = mk('div', 'sp-ctop');
+        top.appendChild(mk('span', 'sp-time', t));
         var b = statusBadge(ev);
-        if (b) side.appendChild(b);
-        var tv = mk('span', 'sp-tv');
+        if (b) top.appendChild(b);
+        row.appendChild(top);
+        var hasScore = ev.status !== 'scheduled' && (ev.hst || ev.ast || (ev.hs !== null && ev.hs !== undefined && ev.as !== null && ev.as !== undefined));
+        var showScore = hasScore && scoreShown(ev);
+        var hs = '', as = '';
+        if (showScore) {
+            // cricket: scores are text such as "88/3", not a single number
+            if (ev.hst || ev.ast) { hs = ev.hst || '-'; as = ev.ast || '-'; } else { hs = String(ev.hs); as = String(ev.as); }
+        }
+        if (ev.home && ev.away) {
+            var l1 = mk('div', 'sp-cteam'); l1.appendChild(mk('span', 'sp-teams', ev.home)); if (showScore) l1.appendChild(mk('span', 'sp-score', hs));
+            var l2 = mk('div', 'sp-cteam'); l2.appendChild(mk('span', 'sp-teams', ev.away)); if (showScore) l2.appendChild(mk('span', 'sp-score', as));
+            row.appendChild(l1); row.appendChild(l2);
+        } else {
+            var l0 = mk('div', 'sp-cteam'); l0.appendChild(mk('span', 'sp-teams sp-wrap', ev.title)); row.appendChild(l0);
+        }
+        var sub = ev.league || sportLabel(ev.sport);
+        if (ev.home && ev.away && ev.title && ev.title.indexOf(ev.home) < 0) sub = ev.title + ' \u00b7 ' + sub;
+        row.appendChild(mk('div', 'sp-league', sub));
+        var tv = mk('div', 'sp-tv');
         tv.setAttribute('data-sp-tv', ev.id);
-        side.appendChild(tv);
-        row.appendChild(side);
+        row.appendChild(tv);
         row.addEventListener('click', function () { openEvent(ev); });
         return row;
     }
@@ -711,7 +742,7 @@ var Sports = (function () {
         var waiting = waitingFor();
         // Nothing visible changed (e.g. the background re-ask for a partial feed returned the same
         // rows): leave the DOM, the scroll position and the focus exactly as they are.
-        var sig = [state.day, state.prefs.mode, state.prefs.sports.join(','), state.prefs.teams.join(','), state.prefs.leagues.join(','), (state.loading && !state.loaded) ? 1 : 0, state.loaded ? 1 : 0,
+        var sig = [state.day, state.prefs.mode, state.prefs.sports.join(','), state.prefs.teams.join(','), state.prefs.leagues.join(','), (state.loading && !state.loaded) ? 1 : 0, state.prefs.scores, state.loaded ? 1 : 0,
                    state.error, waiting ? 1 : 0, state.when, playlistBusy() ? 1 : 0, I18n.getLanguage ? I18n.getLanguage() : ''];
         for (var gi = 0; gi < gd.groups.length; gi++) {
             sig.push(gd.groups[gi].sport);
@@ -818,6 +849,92 @@ var Sports = (function () {
         if (!hasFilter()) state.prefs.mode = 'all';
         savePrefs(); state.matches = {}; render();
         if (UI.toast) UI.toast((had ? T2('sp_unfollowed', 'Unfollowed') : T2('sp_following', 'Following')) + ' ' + name, null);
+    }
+
+    /* ---------- stats: league tables ---------- */
+    var SPORT_ORDER = ['soccer', 'american-football', 'basketball', 'ice-hockey', 'baseball', 'aussie-rules'];
+    function tableLeagues() {
+        var seen = {}, out = [], i;
+        for (i = 0; i < state.events.length; i++) {
+            var e = state.events[i];
+            if (e.lp && !seen[e.lp]) { seen[e.lp] = 1; out.push({ lp: e.lp, name: e.league || e.lp, sport: e.sport }); }
+        }
+        out.sort(function (a, b) {
+            var x = SPORT_ORDER.indexOf(a.sport), y = SPORT_ORDER.indexOf(b.sport);
+            return x !== y ? x - y : (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+        });
+        return out;
+    }
+    function openStats() {
+        var list = tableLeagues();
+        if (!list.length) { if (UI.toast) UI.toast(T2('sp_stats_none', 'No league tables for these games'), null); return; }
+        if (list.length === 1) { openTable(list[0], false); return; }
+        var items = [], sel = 0, i;
+        for (i = 0; i < list.length; i++) { items.push(list[i].name + '  \u00b7  ' + sportLabel(list[i].sport)); if (list[i].lp === state.lastTable) sel = i; }
+        UI.openListPicker({
+            title: T2('sp_standings', 'Standings'), items: items, selected: sel, widthPx: 1000,
+            onSelect: function (idx) { if (list[idx]) openTable(list[idx], true); }
+        });
+    }
+    function tableUrl(lp) {
+        return APP_CONFIG.PAIR_SERVER.replace(/\/$/, '') + '/api/sports/standings?league=' + encodeURIComponent(lp);
+    }
+    function tableBody(t) {
+        var body = mk('div', 'sp-table');
+        var followed = {}, k;
+        for (k = 0; k < state.prefs.teams.length; k++) followed[norm(state.prefs.teams[k])] = true;
+        var n = 0, hasForm = false, g, r;
+        for (g = 0; g < t.groups.length; g++) for (r = 0; r < t.groups[g].rows.length; r++) if (t.groups[g].rows[r].form) hasForm = true;
+        for (g = 0; g < t.groups.length; g++) {
+            var grp = t.groups[g];
+            if (grp.name && t.groups.length > 1) body.appendChild(mk('div', 'sp-tgroup', grp.name));
+            var head = mk('div', 'sp-trow sp-thead');
+            head.appendChild(mk('span', 'sp-tpos', '#'));
+            head.appendChild(mk('span', 'sp-tteam', ''));
+            for (k = 0; k < t.cols.length; k++) head.appendChild(mk('span', 'sp-tval', t.cols[k]));
+            if (hasForm) head.appendChild(mk('span', 'sp-tform', T2('sp_last5', 'Last 5')));
+            body.appendChild(head);
+            for (r = 0; r < grp.rows.length; r++) {
+                var row = grp.rows[r];
+                var el = mk('div', 'sp-trow focusable' + (followed[norm(row.team)] ? ' sp-tmine' : ''));
+                el.setAttribute('tabindex', '-1'); el.setAttribute('data-focus-key', 'sp-t-' + (n++));
+                el.appendChild(mk('span', 'sp-tpos', String(row.rank)));
+                el.appendChild(mk('span', 'sp-tteam', row.team));
+                for (k = 0; k < row.vals.length; k++) el.appendChild(mk('span', 'sp-tval', row.vals[k]));
+                if (hasForm) {
+                    var fc = mk('span', 'sp-tform'), fs = String(row.form || '');
+                    for (k = 0; k < fs.length; k++) {
+                        var ch = fs.charAt(k);
+                        fc.appendChild(mk('span', 'sp-f sp-f-' + (ch === 'W' ? 'w' : ch === 'L' ? 'l' : 'd'), ch === 'W' ? '\u2713' : ch === 'L' ? '\u2715' : '\u2013'));
+                    }
+                    el.appendChild(fc);
+                }
+                body.appendChild(el);
+            }
+        }
+        return body;
+    }
+    function openTable(lg, fromPicker) {
+        state.lastTable = lg.lp;
+        var holder = mk('div', 'sp-tholder', T2('sp_stats_loading', 'Loading table...'));
+        var shown = false;
+        UI.openModal({
+            title: lg.name, bodyEl: holder,
+            okText: T2('close', 'Close'),
+            cancelText: fromPicker ? T2('sp_leagues', 'Leagues') : false,
+            cardClass: 'sp-table-card',
+            onCancel: function () { setTimeout(openStats, 60); }
+        });
+        fetchJson(tableUrl(lg.lp), function (err, data) {
+            if (shown) return;
+            shown = true;
+            holder.innerHTML = '';
+            if (err || !data || !(data.groups instanceof Array) || !data.groups.length) {
+                holder.textContent = err === 'http404' ? T2('sp_stats_none', 'No league tables for these games') : T2('sp_stats_error', 'Could not load the table. Try again later.');
+                return;
+            }
+            holder.appendChild(tableBody(data));
+        });
     }
 
     /* ---------- filter modal ---------- */
@@ -1028,7 +1145,7 @@ var Sports = (function () {
     /* ---------- d-pad ---------- */
     function zoneOf(cur) {
         if (!cur) return null;
-        if (cur.id === 'spMode' || cur.id === 'spFilter' || cur.id === 'spRefresh') return 'head';
+        if (cur.id === 'spMode' || cur.id === 'spScores' || cur.id === 'spStats' || cur.id === 'spFilter' || cur.id === 'spRefresh') return 'head';
         if (cur.parentNode && cur.parentNode.id === 'spDays') return 'days';
         if (cur.parentNode && cur.parentNode.id === 'spWhen') return 'when';
         if (cur.classList && (cur.classList.contains('sp-row') || cur.getAttribute('data-focus-key') === 'sp-retry')) return 'rows';
@@ -1076,13 +1193,25 @@ var Sports = (function () {
         }
         if (z === 'rows') {
             i = indexOfEl(rows, cur);
-            if (dir === 'left') return false;
-            if (dir === 'right') return true;
-            if (dir === 'down') { if (i < rows.length - 1) focusEl(rows[i + 1]); return true; }
-            if (dir === 'up') {
-                if (i > 0) focusEl(rows[i - 1]);
-                else if (when.length) focusEl(when[0]);
-                else focusEl(document.querySelector('#spDays .btn.active') || days[0]);
+            var cr = cur.getBoundingClientRect ? cur.getBoundingClientRect() : null, j, best = -1, bd = 1e9;
+            if (dir === 'left') { if (i > 0 && cr && rows[i - 1].getBoundingClientRect().top === cr.top) return focusEl(rows[i - 1]); return false; }
+            if (dir === 'right') { if (i < rows.length - 1 && cr && rows[i + 1].getBoundingClientRect().top === cr.top) focusEl(rows[i + 1]); return true; }
+            if (dir === 'down' || dir === 'up') {
+                // the nearest card in the next card line (below or above), closest by horizontal position
+                var rowTop = null;
+                for (j = (dir === 'down' ? i + 1 : i - 1); j >= 0 && j < rows.length; j += (dir === 'down' ? 1 : -1)) {
+                    var rj = rows[j].getBoundingClientRect();
+                    if (cr && rj.top === cr.top) continue;
+                    if (rowTop === null) rowTop = rj.top;
+                    if (rj.top !== rowTop) break;
+                    var dx = Math.abs(rj.left - (cr ? cr.left : 0));
+                    if (dx < bd) { bd = dx; best = j; }
+                }
+                if (best >= 0) { focusEl(rows[best]); return true; }
+                if (dir === 'up') {
+                    if (when.length) focusEl(when[0]);
+                    else focusEl(document.querySelector('#spDays .btn.active') || days[0]);
+                }
                 return true;
             }
         }
@@ -1096,6 +1225,10 @@ var Sports = (function () {
             state.prefs.mode = state.prefs.mode === 'mine' ? 'all' : 'mine';
             savePrefs(); state.matches = {}; render();
         });
+        var scb = $id('spScores');
+        if (scb) scb.addEventListener('click', openScores);
+        var stb = $id('spStats');
+        if (stb) stb.addEventListener('click', openStats);
         if (filter) filter.addEventListener('click', openFilter);
         if (refresh) refresh.addEventListener('click', function () { state.retries = 0; load(true); });
     }

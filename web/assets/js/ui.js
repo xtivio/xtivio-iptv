@@ -1302,6 +1302,13 @@ var UI = (function () {
                 return;
             }
         }
+        // Multiview is waiting for a channel for one of its screens: hand the live channel over instead of playing it.
+        if (window.Multiview && Multiview.isPicking && Multiview.isPicking()) {
+            var mvVod = ch && (ch.type === 'vod' || ch.type === 'series' || ch.type === 'movies' || ch.type === 'movie' || ch.stalkerKind === 'vod' || ch.stalkerKind === 'series');
+            if (mvVod) { try { UI.toast(T('mv_live_only')); } catch (eMv) {} return; }
+            Multiview.pickDone(ch);
+            return;
+        }
         if (window.App && App.closeMini) App.closeMini();
 
         var activeS = document.querySelector('.content-section.active');
@@ -7292,6 +7299,19 @@ var UI = (function () {
         setStalkerMode: setStalkerMode,
         setStalkerGenres: setStalkerGenres,
         isStalkerMode: isStalkerMode,
+        // Multiview channel picker (Stalker): the genres, and a way to get a genre's channels without touching the Live TV screen.
+        stalkerPickerData: function () {
+            if (!stalkerState) return null;
+            return { genres: stalkerState.genres || [], all: (stalkerState.all && stalkerState.all.list && stalkerState.all.list.length) ? stalkerState.all.list : null,
+                     byGenre: stalkerState.channelsByGenre || {} };
+        },
+        fetchStalkerGenreChannels: function (genre, cb) {
+            var st = stalkerState;
+            if (!st) { cb(new Error('no portal'), []); return; }
+            Api.stalkerChannels(st.pl, genre.id).then(function (res) {
+                cb(null, mapStalkerChannels(st.pl, (res && res.channels) || [], genre));
+            }, function (e) { cb(e || new Error('failed'), []); });
+        },
         getStalkerAllTitle: function () {         // raw title of the portal's "All" genre ('' if none)
             var g = stalkerState && stalkerState.genres || [];
             for (var i = 0; i < g.length; i++) if (String(g[i].id) === '*') return g[i].title || '';

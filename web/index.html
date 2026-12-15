@@ -228,6 +228,9 @@
                     <button class="nav-btn focusable" data-section="catchup" data-focus-key="nav-catchup" title="Catch-up" id="navCatchup" style="display:none">
                         <span class="nav-ic"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M13 3a9 9 0 00-9 9H1l3.89 3.89.07.14L9 12H6a7 7 0 117 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0013 21a9 9 0 000-18zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z"/></svg></span><span class="nav-lbl" data-i18n="cu_title">Catch-up</span>
                     </button>
+                    <button class="nav-btn focusable" data-focus-key="nav-multiview" title="Multiview" id="navMultiview" style="display:none">
+                        <span class="nav-ic"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M3 3h8v8H3V3zm2 2v4h4V5H5zm8-2h8v8h-8V3zm2 2v4h4V5h-4zM3 13h8v8H3v-8zm2 2v4h4v-4H5zm8-2h8v8h-8v-8zm2 2v4h4v-4h-4z"/></svg></span><span class="nav-lbl" data-i18n="ui_multiview">Multiview</span>
+                    </button>
                     <button class="nav-btn focusable" data-section="movies" data-focus-key="nav-movies" title="Movies">
                         <span class="nav-ic"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><g transform="translate(0.96 3.168) scale(1.104) translate(-2.0 -4.0)"><path d="M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4zm-6.5 11.5L10 14l-3 4h10l-2.5-3.5-2 2.5z"/></g></svg></span><span class="nav-lbl" data-i18n="ui_movies">Movies</span>
                     </button>
@@ -380,6 +383,10 @@
                                 <button class="card-act card-act-ico-btn focusable" id="liveCardSearch" data-focus-key="live-card-search" tabindex="-1" aria-label="Search">
                                     <svg class="card-act-ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
                                     <span class="card-act-label" data-i18n="ui_cardbar_content_search">Content Search</span>
+                                </button>
+                                <button class="card-act card-act-ico-btn focusable" id="liveCardMultiview" data-focus-key="live-card-multiview" tabindex="-1" aria-label="Multiview" style="display:none">
+                                    <svg class="card-act-ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="13" y="3" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="3" y="13" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="13" y="13" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+                                    <span class="card-act-label" data-i18n="ui_multiview">Multiview</span>
                                 </button>
                                 <button class="card-act card-act-ico-btn focusable" id="liveCardManageCats" data-focus-key="live-card-manage-cats" tabindex="-1" aria-label="Manage Categories">
                                     <svg class="card-act-ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M8 5h12M8 10h12M8 15h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="3.5" cy="5" r="1.4" fill="currentColor"/><circle cx="3.5" cy="10" r="1.4" fill="currentColor"/><circle cx="3.5" cy="15" r="1.4" fill="currentColor"/><g transform="translate(17.5 18) scale(0.82)"><circle r="6.2" fill="var(--bg-2)"/><path fill="currentColor" d="M 0 -5.2 L 1.45 -3.51 L 3.68 -3.68 L 3.51 -1.45 L 5.2 0 L 3.51 1.45 L 3.68 3.68 L 1.45 3.51 L 0 5.2 L -1.45 3.51 L -3.68 3.68 L -3.51 1.45 L -5.2 0 L -3.51 -1.45 L -3.68 -3.68 L -1.45 -3.51 Z"/><circle r="1.7" fill="var(--bg-2)"/></g></svg>
@@ -579,6 +586,8 @@
                         <h2 class="section-title" data-i18n="ui_sports">Sports</h2>
                         <div class="section-meta">
                             <button class="btn focusable sp-head-btn" id="spMode" data-focus-key="sp-mode" tabindex="-1"></button>
+                            <button class="btn focusable sp-head-btn" id="spScores" data-focus-key="sp-scores" tabindex="-1"></button>
+                            <button class="btn focusable sp-head-btn" id="spStats" data-focus-key="sp-stats" tabindex="-1"></button>
                             <button class="btn focusable sp-head-btn" id="spFilter" data-focus-key="sp-filter" tabindex="-1" data-i18n="sp_filter">Filter</button>
                             <button class="btn focusable sp-head-btn" id="spRefresh" data-focus-key="sp-refresh" tabindex="-1" data-i18n="sp_refresh">Refresh</button>
                         </div>
@@ -624,6 +633,15 @@
                                     <option value="auto" data-i18n="ui_auto_recommended">Auto (recommended)</option>
                                     <option value="normal" data-i18n="ui_normal">Normal</option>
                                     <option value="lite" data-i18n="ui_lite">Lite</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="setting-row" id="rowMvShare" style="display:none">
+                            <div class="setting-label"><span data-i18n="set_mv_share">Multiview: share one connection (experimental)</span><div class="setting-desc" data-i18n="set_mv_share_desc">For providers that allow only one connection. Works only with live MPEG-TS channels and providers that send a fast start burst; screens may freeze briefly or skip ahead. Leave it off if your plan allows several connections.</div></div>
+                            <div class="setting-ctl">
+                                <select class="field focusable" id="setMvShare" data-focus-key="set-mv-share">
+                                    <option value="off" data-i18n="ui_off">Off</option>
+                                    <option value="on" data-i18n="ui_on">On</option>
                                 </select>
                             </div>
                         </div>
@@ -693,6 +711,12 @@
                                     <option value="native" data-i18n="ui_native_only">Native Only</option>
                                     <option value="hlsjs" data-i18n="ui_hls_only">HLS Only</option>
                                 </select>
+                            </div>
+                        </div>
+                        <div class="setting-row" id="rowDebugLog">
+                            <div class="setting-label"><span data-i18n="ui_export_debug_log">Export debug log</span><div class="setting-desc" data-i18n="ui_export_debug_log_desc">Debug build only. Saves a log of the last playback attempts and this device's decoders. Web addresses, IPs, logins and tokens are removed. Check the file before you share it.</div></div>
+                            <div class="setting-ctl">
+                                <button class="field focusable" id="btnExportDebugLog" data-focus-key="set-export-debug-log" tabindex="-1" data-i18n="ui_export_debug_log_btn">Export</button>
                             </div>
                         </div>
                         <div class="setting-row" id="rowTheme">
@@ -851,7 +875,7 @@
                         </div>
                         <div class="setting-row">
                             <div class="setting-label" data-i18n="ui_app_version">App Version</div>
-                            <div class="setting-ctl"><span class="mono" id="appVerVal">1.0.14</span></div>
+                            <div class="setting-ctl"><span class="mono" id="appVerVal">1.0.15</span></div>
                         </div>
                         <div class="setting-row init-hidden" id="updateRow">
                             <div class="setting-label"><span data-i18n="ui_update_check">Check for Updates</span><div class="setting-desc" id="updateDesc"></div></div>
@@ -876,6 +900,19 @@
         </div>
 
         <!-- Player screen -->
+        <div id="multiview" class="screen">
+            <div class="mv-stage">
+                <div class="mv-area" id="mvArea"></div>
+                <div class="mv-bar">
+                    <button class="btn focusable" id="mvLayoutBtn" data-focus-key="mv-layout" tabindex="-1" data-i18n="mv_layout">Layout</button>
+                    <button class="btn focusable" id="mvAddBtn" data-focus-key="mv-add" tabindex="-1" data-i18n="mv_add_tile">Add screen</button>
+                    <button class="btn focusable" id="mvChangeBtn" data-focus-key="mv-change" tabindex="-1" data-i18n="mv_change">Change channel</button>
+                    <button class="btn focusable" id="mvPauseBtn" data-focus-key="mv-pause" tabindex="-1" data-i18n="mv_pause">Pause</button>
+                    <button class="btn focusable" id="mvRemoveBtn" data-focus-key="mv-remove" tabindex="-1" data-i18n="mv_remove_tile">Remove screen</button>
+                    <button class="btn focusable" id="mvCloseBtn" data-focus-key="mv-close" tabindex="-1" data-i18n="mv_close">Close</button>
+                </div>
+            </div>
+        </div>
         <div id="player" class="screen">
             <div class="player-stage">
                 <video id="videoEl" autoplay playsinline></video>
@@ -996,6 +1033,10 @@
                         <button class="info-action focusable init-hidden" id="infoMiniBtn" data-focus-key="info-mini" tabindex="-1">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
                             <span data-i18n="ui_channels_2">Channels</span>
+                        </button>
+                        <button class="info-action focusable init-hidden" id="infoMultiviewBtn" data-focus-key="info-multiview" tabindex="-1">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg>
+                            <span data-i18n="ui_multiview">Multiview</span>
                         </button>
                         <!-- Series episodes only (shown by Player.refreshOverlayContent): opens the season/episode picker. -->
                         <button class="info-action focusable init-hidden" id="infoEpisodesBtn" data-focus-key="info-episodes" tabindex="-1">
@@ -1202,6 +1243,8 @@
     <script type="text/javascript" src="assets/js/sports.js"></script>
     <script type="text/javascript" src="assets/js/catchup.js"></script>
     <script type="text/javascript" src="assets/js/catchup-screen.js"></script>
+    <script type="text/javascript" src="assets/js/connshare.js"></script>
+    <script type="text/javascript" src="assets/js/multiview.js"></script>
     <!-- mobile.js: mobile/tablet detection + viewport-profile plumbing. Loads
          after player.js (uses window.PlayerIsTvPlatform as a TV guard) and
          before app.js (whose boot calls Mobile.applyProfile before the 720/1080
